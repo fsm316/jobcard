@@ -166,13 +166,11 @@ function viewCard(){
    <label class="f"><span>Date:</span><input type="date" id="date" value="${esc(e.date)}"></label>
    <label class="f"><span>Technician:</span><input id="tech" value="${esc(e.tech)}" autocomplete="off"></label>
   </div>
-  <label class="f"><span>Customer Name:</span><input id="cust" list="sitelist" value="${esc(e.customer)}" placeholder="Start typing…" autocomplete="off"></label>
+  <label class="f"><span>Farm:</span><input id="cust" list="sitelist" value="${esc(e.customer)}" placeholder="Start typing…" autocomplete="off"></label>
   <datalist id="sitelist">${sites.filter(s => s.active !== 'No').map(s => `<option value="${esc(s.name)}">`).join('')}</datalist>
   <div class="chips" id="recent"></div>
-  <div class="row">
-   <div class="f"><span>Farm No:</span><div class="auto" id="farm"></div></div>
-   <label class="f"><span>Job No:</span><select id="job"></select></label>
-  </div>
+  <div class="muted" id="farm"></div>
+  <label class="f"><span>Job No:</span><select id="job"></select></label>
   <div class="f"><span>Address:</span><div class="auto" id="addr"></div></div>
   <div class="row">
    <label class="f"><span>Order No:</span><input id="order" value="${esc(e.orderNo)}" autocomplete="off"></label>
@@ -218,7 +216,7 @@ function viewCard(){
 bind.card = function(){
   const e = editing;
   const fillSite = () => { const s = siteBy(e.customer); e.siteId = s ? s.id : ''; e.farmNo = s ? s.id : ''; e.address = s ? s.w3w : '';
-    $('#farm').innerHTML = s ? esc(s.id) + (s.billing ? ` <span class="muted">(${esc(s.billing)})</span>` : '') : (e.customer ? '<span class="warn">Not in site list. It will be added for checking.</span>' : '');
+    $('#farm').innerHTML = s ? (s.billing ? 'Bill to: ' + esc(s.billing) : '') : (e.customer ? '<span class="warn">Not in site list. It will be added for checking.</span>' : '');
     $('#addr').innerHTML = s && s.w3w ? `<a href="https://what3words.com/${esc(s.w3w.replace(/^\/+/,''))}" target="_blank" rel="noopener">${esc(s.w3w)}</a>` : '';
     fillJobs(); };
   const fillJobs = () => { const m = jobs(); const open = [...m.entries()].filter(([no, l]) => l[0].customer.toLowerCase() === e.customer.trim().toLowerCase() && e.customer && (jobStatus(l) !== 'done' || no === e.jobNo));
@@ -248,7 +246,7 @@ bind.card = function(){
   const drawThumbs = async () => { const out = []; for(const id of e.photos){ const p = await photoGet(id).catch(() => null); if(p) out.push(`<img src="${p.data}" alt="Job photo">`); } $('#thumbs').innerHTML = out.join('') || '<span class="muted">None yet</span>'; };
   $('#photo').onchange = async ev => { for(const f of ev.target.files){ try{ const data = await shrink(f); const id = uid(); await photoPut({id, entryId:e.id, data, synced:false}); e.photos.push(id); }catch(err){ toast('Could not add that photo'); } } drawThumbs(); };
   $('#save').onclick = () => {
-    if(!e.customer.trim()){ toast('Customer name is needed'); $('#cust').focus(); return; }
+    if(!e.customer.trim()){ toast('Farm is needed'); $('#cust').focus(); return; }
     if(!e.work.trim()){ toast('Add a line on the work done'); $('#work').focus(); return; }
     if(!e.tech.trim()){ toast('Technician name is needed'); $('#tech').focus(); return; }
     e.customer = e.customer.trim(); e.hours = calcHours(e.start, e.finish, +e.breakMin);
@@ -284,7 +282,7 @@ function jobCard(no, l){
   return `<div class="sheet" id="paper"><div class="frame">
   <h1>JOB COSTING CARD</h1>
   <div class="row"><div class="f"><span>Date:</span><div class="auto">${dmy(f.date)}</div></div><div class="f"><span>Invoice No:</span><div class="auto"></div></div></div>
-  <div class="row"><div class="f"><span>Customer Name:</span><div class="auto">${esc(f.customer)}</div></div><div class="f"><span>Farm No:</span><div class="auto">${esc(f.farmNo)}</div></div></div>
+  <div class="f"><span>Farm:</span><div class="auto">${esc(f.customer)}</div></div>
   <div class="f"><span>Address</span><div class="auto">${esc(f.address)}</div></div>
   <div class="row"><div class="f"><span>Order No:</span><div class="auto">${esc(orders)}</div></div><div class="f"><span>Technician:</span><div class="auto">${esc(f.tech)}</div></div></div>
   <div class="row"><div class="f"><span>Job No:</span><div class="auto">${esc(no)}</div></div><div class="tick">${l.some(e => e.callOut) ? '☑' : '☐'} CALL OUT</div></div>
@@ -309,7 +307,7 @@ bind.jobs = function(){
   $('#addv').onclick = () => { editing = blankEntry(); Object.assign(editing, {customer:l[0].customer, jobNo:openJob, orderNo:l[0].orderNo, jobType:l[l.length-1].jobType, equipment:l[l.length-1].equipment}); openJob = null; show('card'); };
   $('#vl').onclick = ev => { const b = ev.target.closest('[data-e]'); if(!b) return; editing = JSON.parse(JSON.stringify(entries.find(x => x.id === b.dataset.e))); openJob = null; show('card'); };
   $('#copy').onclick = () => { const f = l[0]; const lab = labourLines(l);
-    const txt = `JOB COSTING CARD  ${openJob}\nDate: ${dmy(f.date)}\nCustomer: ${f.customer}${f.farmNo ? '  Farm No: '+f.farmNo : ''}\nAddress: ${f.address}\nOrder No: ${[...new Set(l.map(e => e.orderNo).filter(Boolean))].join(', ')}\nTechnician: ${f.tech}${l.some(e => e.callOut) ? '\nCALL OUT' : ''}\n\nWork done:\n${l.map(e => dm(e.date)+'  '+e.work.trim()).join('\n')}\n\nLabour:\n${lab.map(x => dm(x.d)+'  '+hrs(x.h)+' h  '+x.n).join('\n')}\nTotal: ${hrs(lab.reduce((a,x) => a+x.h, 0))} h\n${l.some(e => e.parts.trim()) ? '\nParts:\n'+l.map(e => e.parts.trim()).filter(Boolean).join('\n')+'\n' : ''}\nStatus: ${STATUS[jobStatus(l)]}`;
+    const txt = `JOB COSTING CARD  ${openJob}\nDate: ${dmy(f.date)}\nFarm: ${f.customer}\nAddress: ${f.address}\nOrder No: ${[...new Set(l.map(e => e.orderNo).filter(Boolean))].join(', ')}\nTechnician: ${f.tech}${l.some(e => e.callOut) ? '\nCALL OUT' : ''}\n\nWork done:\n${l.map(e => dm(e.date)+'  '+e.work.trim()).join('\n')}\n\nLabour:\n${lab.map(x => dm(x.d)+'  '+hrs(x.h)+' h  '+x.n).join('\n')}\nTotal: ${hrs(lab.reduce((a,x) => a+x.h, 0))} h\n${l.some(e => e.parts.trim()) ? '\nParts:\n'+l.map(e => e.parts.trim()).filter(Boolean).join('\n')+'\n' : ''}\nStatus: ${STATUS[jobStatus(l)]}`;
     copyText(txt); };
 };
 function copyText(t){ (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Copied. Paste it into a text or email.'), () => { const a = document.createElement('textarea'); a.value = t; document.body.append(a); a.select(); try{ document.execCommand('copy'); toast('Copied'); }catch(e){ toast('Copy failed'); } a.remove(); }); }
