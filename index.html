@@ -79,6 +79,11 @@ details{margin-top:14px}summary{min-height:44px;display:flex;align-items:center;
 .set label{display:block;font-size:14px;margin:10px 0 4px}
 .set input,.set textarea{width:100%;font:16px Arial;border:1.5px solid #888;border-radius:4px;padding:8px;min-height:44px}
 .hidden{display:none!important}
+.ta{position:relative}
+.sug{list-style:none;margin:0;padding:0;position:absolute;left:0;right:0;top:100%;z-index:4;background:#fff;border:1.5px solid var(--print);max-height:264px;overflow-y:auto;box-shadow:0 4px 10px rgba(0,0,0,.2)}
+.sug li{border-bottom:1px solid #ddd}.sug li.muted{padding:12px}
+.sug button{all:unset;display:block;width:100%;box-sizing:border-box;padding:12px;min-height:44px;color:var(--ink);font-size:16px;cursor:pointer}
+.sug button:focus-visible,.sug button:hover{background:var(--hi)}.sug small{color:#555}
 @media (max-width:420px){.row{grid-template-columns:minmax(0,1fr)}.sheet{margin:8px 6px;padding:8px}.frame{padding:10px 8px}}
 @media print{body{background:#fff;padding:0}nav,#status,.btns,.week,.noprint{display:none!important}.sheet{box-shadow:none;border:0;margin:0;max-width:none}}
 </style>
@@ -139,6 +144,7 @@ function toast(m){ const t = $('#toast'); t.textContent = m; t.classList.add('sh
 function saveAll(){ store.set('entries', entries); store.set('settings', S); store.set('travel', travel); }
 function crew(){ return S.crew.split(',').map(s => s.trim()).filter(Boolean); }
 function siteBy(name){ const n = (name||'').trim().toLowerCase(); return sites.find(s => s.name.toLowerCase() === n || (s.billing && s.billing.toLowerCase() === n)); }
+function farmList(){ return sites.filter(s => s.active !== 'No' && s.w3w).sort((a,b) => a.name.localeCompare(b.name)); }
 function jobs(){ const m = new Map(); for(const e of [...entries].sort((a,b) => (a.date+a.start).localeCompare(b.date+b.start))){ if(!m.has(e.jobNo)) m.set(e.jobNo, []); m.get(e.jobNo).push(e); } return m; }
 function jobStatus(list){ return list[list.length-1].status || 'open'; }
 const STATUS = {open:'Still going', stage:'Bill this stage', done:'Job finished'};
@@ -166,12 +172,12 @@ function viewCard(){
    <label class="f"><span>Date:</span><input type="date" id="date" value="${esc(e.date)}"></label>
    <label class="f"><span>Technician:</span><input id="tech" value="${esc(e.tech)}" autocomplete="off"></label>
   </div>
-  <label class="f"><span>Farm:</span><input id="cust" list="sitelist" value="${esc(e.customer)}" placeholder="Start typing…" autocomplete="off"></label>
-  <datalist id="sitelist">${sites.filter(s => s.active !== 'No').map(s => `<option value="${esc(s.name)}">`).join('')}</datalist>
+  <div class="ta"><label class="f"><span>Farm:</span><input id="cust" value="${esc(e.customer)}" placeholder="Type the first few letters" autocomplete="off" autocapitalize="words" role="combobox" aria-expanded="false" aria-controls="sug"></label>
+  <ul class="sug hidden" id="sug" role="listbox"></ul></div>
   <div class="chips" id="recent"></div>
   <div class="muted" id="farm"></div>
   <label class="f"><span>Job No:</span><select id="job"></select></label>
-  <div class="f"><span>Address:</span><div class="auto" id="addr"></div></div>
+  <div class="f"><span>what3words:</span><div class="auto" id="addr"></div></div>
   <div class="row">
    <label class="f"><span>Order No:</span><input id="order" value="${esc(e.orderNo)}" autocomplete="off"></label>
    <label class="tick"><input type="checkbox" id="callout" ${e.callOut?'checked':''}> CALL OUT</label>
@@ -225,13 +231,24 @@ bind.card = function(){
     $('#job').innerHTML = opts + `<option value="">New job</option>`; $('#job').value = e.jobNo; };
   const recent = [...new Set([...entries].reverse().map(x => x.customer))].slice(0,4);
   $('#recent').innerHTML = recent.map(n => `<button type="button" class="chip" data-r="${esc(n)}">${esc(n)}</button>`).join('');
-  $('#recent').onclick = ev => { const b = ev.target.closest('[data-r]'); if(!b) return; e.customer = b.dataset.r; $('#cust').value = e.customer; fillSite(); };
+  const sug = $('#sug');
+  const hideSug = () => { sug.classList.add('hidden'); $('#cust').setAttribute('aria-expanded','false'); };
+  const showSug = () => { const q = e.customer.trim().toLowerCase(); const all = farmList();
+    const m = q ? all.filter(s => (s.name + ' ' + (s.billing||'')).toLowerCase().split(/[\s&–(),'-]+/).some(w => w.startsWith(q)) || s.name.toLowerCase().startsWith(q)) : all;
+    if(q && m.length === 1 && m[0].name.toLowerCase() === q){ hideSug(); return; }
+    sug.innerHTML = m.map(s => `<li><button type="button" role="option" data-f="${esc(s.name)}">${esc(s.name)}${s.billing ? ` <small>${esc(s.billing)}</small>` : ''}</button></li>`).join('') || (q ? '<li class="muted">No match. Keep typing to add a new farm.</li>' : '');
+    sug.classList.toggle('hidden', !sug.innerHTML); $('#cust').setAttribute('aria-expanded', String(!!sug.innerHTML)); };
+  sug.addEventListener('pointerdown', ev => ev.preventDefault());
+  sug.onclick = ev => { const b = ev.target.closest('[data-f]'); if(!b) return; e.customer = b.dataset.f; $('#cust').value = e.customer; hideSug(); fillSite(); };
+  $('#cust').addEventListener('focus', showSug);
+  $('#cust').addEventListener('blur', () => setTimeout(hideSug, 150));
+  $('#recent').onclick = ev => { const b = ev.target.closest('[data-r]'); if(!b) return; e.customer = b.dataset.r; $('#cust').value = e.customer; hideSug(); fillSite(); };
   const reHours = () => { e.hours = calcHours(e.start, e.finish, +e.breakMin); $('#hrs').textContent = hrs(e.hours); e.others.forEach(o => { if(!o.edited) o.hours = e.hours; }); drawOthers(); };
   const drawOthers = () => { $('#otherHrs').innerHTML = e.others.map((o,i) => `<label class="f"><span>${esc(o.name)} hours:</span><input inputmode="decimal" data-i="${i}" value="${o.hours}"></label>`).join(''); };
   const pressOne = (box, attr, cb) => { box.onclick = ev => { const b = ev.target.closest('[data-'+attr+']'); if(!b) return; box.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === b)); cb(b.dataset[attr]); }; };
   const on = (id, k, f) => { $(id).addEventListener('input', ev => { e[k] = f ? f(ev.target) : ev.target.value; }); };
   on('#date','date'); on('#tech','tech'); on('#order','orderNo'); on('#equip','equipment'); on('#fault','fault'); on('#work','work'); on('#parts','parts'); on('#notes','notes'); on('#ocs','ocStartKm'); on('#oce','ocEndKm');
-  $('#cust').addEventListener('input', ev => { e.customer = ev.target.value; fillSite(); });
+  $('#cust').addEventListener('input', ev => { e.customer = ev.target.value; fillSite(); showSug(); });
   $('#job').onchange = ev => { e.jobNo = ev.target.value; };
   $('#callout').onchange = ev => { e.callOut = ev.target.checked; };
   $('#oncall').onchange = ev => { e.onCall = ev.target.checked; $('#ocRow').classList.toggle('hidden', !e.onCall); };
@@ -246,7 +263,7 @@ bind.card = function(){
   const drawThumbs = async () => { const out = []; for(const id of e.photos){ const p = await photoGet(id).catch(() => null); if(p) out.push(`<img src="${p.data}" alt="Job photo">`); } $('#thumbs').innerHTML = out.join('') || '<span class="muted">None yet</span>'; };
   $('#photo').onchange = async ev => { for(const f of ev.target.files){ try{ const data = await shrink(f); const id = uid(); await photoPut({id, entryId:e.id, data, synced:false}); e.photos.push(id); }catch(err){ toast('Could not add that photo'); } } drawThumbs(); };
   $('#save').onclick = () => {
-    if(!e.customer.trim()){ toast('Farm is needed'); $('#cust').focus(); return; }
+    if(!e.customer.trim()){ toast('Pick a farm'); $('#cust').focus(); return; }
     if(!e.work.trim()){ toast('Add a line on the work done'); $('#work').focus(); return; }
     if(!e.tech.trim()){ toast('Technician name is needed'); $('#tech').focus(); return; }
     e.customer = e.customer.trim(); e.hours = calcHours(e.start, e.finish, +e.breakMin);
@@ -283,7 +300,7 @@ function jobCard(no, l){
   <h1>JOB COSTING CARD</h1>
   <div class="row"><div class="f"><span>Date:</span><div class="auto">${dmy(f.date)}</div></div><div class="f"><span>Invoice No:</span><div class="auto"></div></div></div>
   <div class="f"><span>Farm:</span><div class="auto">${esc(f.customer)}</div></div>
-  <div class="f"><span>Address</span><div class="auto">${esc(f.address)}</div></div>
+  <div class="f"><span>what3words:</span><div class="auto">${f.address ? `<a href="https://what3words.com/${esc(f.address.replace(/^\/+/,''))}" target="_blank" rel="noopener">${esc(f.address)}</a>` : ''}</div></div>
   <div class="row"><div class="f"><span>Order No:</span><div class="auto">${esc(orders)}</div></div><div class="f"><span>Technician:</span><div class="auto">${esc(f.tech)}</div></div></div>
   <div class="row"><div class="f"><span>Job No:</span><div class="auto">${esc(no)}</div></div><div class="tick">${l.some(e => e.callOut) ? '☑' : '☐'} CALL OUT</div></div>
   <div class="lbl">Description of Completed Works:</div>
@@ -307,7 +324,7 @@ bind.jobs = function(){
   $('#addv').onclick = () => { editing = blankEntry(); Object.assign(editing, {customer:l[0].customer, jobNo:openJob, orderNo:l[0].orderNo, jobType:l[l.length-1].jobType, equipment:l[l.length-1].equipment}); openJob = null; show('card'); };
   $('#vl').onclick = ev => { const b = ev.target.closest('[data-e]'); if(!b) return; editing = JSON.parse(JSON.stringify(entries.find(x => x.id === b.dataset.e))); openJob = null; show('card'); };
   $('#copy').onclick = () => { const f = l[0]; const lab = labourLines(l);
-    const txt = `JOB COSTING CARD  ${openJob}\nDate: ${dmy(f.date)}\nFarm: ${f.customer}\nAddress: ${f.address}\nOrder No: ${[...new Set(l.map(e => e.orderNo).filter(Boolean))].join(', ')}\nTechnician: ${f.tech}${l.some(e => e.callOut) ? '\nCALL OUT' : ''}\n\nWork done:\n${l.map(e => dm(e.date)+'  '+e.work.trim()).join('\n')}\n\nLabour:\n${lab.map(x => dm(x.d)+'  '+hrs(x.h)+' h  '+x.n).join('\n')}\nTotal: ${hrs(lab.reduce((a,x) => a+x.h, 0))} h\n${l.some(e => e.parts.trim()) ? '\nParts:\n'+l.map(e => e.parts.trim()).filter(Boolean).join('\n')+'\n' : ''}\nStatus: ${STATUS[jobStatus(l)]}`;
+    const txt = `JOB COSTING CARD  ${openJob}\nDate: ${dmy(f.date)}\nFarm: ${f.customer}\nwhat3words: ${f.address}\nOrder No: ${[...new Set(l.map(e => e.orderNo).filter(Boolean))].join(', ')}\nTechnician: ${f.tech}${l.some(e => e.callOut) ? '\nCALL OUT' : ''}\n\nWork done:\n${l.map(e => dm(e.date)+'  '+e.work.trim()).join('\n')}\n\nLabour:\n${lab.map(x => dm(x.d)+'  '+hrs(x.h)+' h  '+x.n).join('\n')}\nTotal: ${hrs(lab.reduce((a,x) => a+x.h, 0))} h\n${l.some(e => e.parts.trim()) ? '\nParts:\n'+l.map(e => e.parts.trim()).filter(Boolean).join('\n')+'\n' : ''}\nStatus: ${STATUS[jobStatus(l)]}`;
     copyText(txt); };
 };
 function copyText(t){ (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Copied. Paste it into a text or email.'), () => { const a = document.createElement('textarea'); a.value = t; document.body.append(a); a.select(); try{ document.execCommand('copy'); toast('Copied'); }catch(e){ toast('Copy failed'); } a.remove(); }); }
