@@ -109,7 +109,9 @@ const store = {
   get(k, d){ try{ const v = localStorage.getItem('jr.'+k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
   set(k, v){ try{ localStorage.setItem('jr.'+k, JSON.stringify(v)); return true; }catch(e){ toast('Phone storage full or blocked'); return false; } }
 };
+const APP_VERSION = '1.5';
 let S = Object.assign({tech:'', initials:'', rego:'', syncUrl:'', stdHours:8, crew:'Dean, Tim, Ryan, Bailey, Jai', nextJob:1}, store.get('settings', {}));
+S.syncUrl = cleanUrl(S.syncUrl);
 let entries = store.get('entries', []);
 let travel = store.get('travel', {});
 let sites = store.get('sites', null) || SITES_BUILTIN;
@@ -142,6 +144,7 @@ function uid(){ return Date.now().toString(36) + Math.random().toString(36).slic
 /* ---------- helpers ---------- */
 function toast(m){ const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2600); }
 function saveAll(){ store.set('entries', entries); store.set('settings', S); store.set('travel', travel); }
+function cleanUrl(u){ u = String(u||'').replace(/\s+/g,''); const m = u.match(/^(https:\/\/script\.google\.com\/[^?#]*?\/exec)/); return m ? m[1] : u; }
 function crew(){ return S.crew.split(',').map(s => s.trim()).filter(Boolean); }
 function siteBy(name){ const n = (name||'').trim().toLowerCase(); return sites.find(s => s.name.toLowerCase() === n || (s.billing && s.billing.toLowerCase() === n)); }
 function farmList(){ return sites.filter(s => s.active !== 'No' && s.w3w).sort((a,b) => a.name.localeCompare(b.name)); }
@@ -149,7 +152,7 @@ function jobs(){ const m = new Map(); for(const e of [...entries].sort((a,b) => 
 function jobStatus(list){ return list[list.length-1].status || 'open'; }
 const STATUS = {open:'Still going', stage:'Bill this stage', done:'Job finished'};
 function newJobNo(){ const ini = (S.initials || S.tech.slice(0,2) || 'XX').toUpperCase(); let n = S.nextJob || 1, no; do { no = ini + '-' + String(n).padStart(4,'0'); n++; } while(entries.some(e => e.jobNo === no)); return no; }
-function setNet(){ const on = navigator.onLine; $('#net').className = on ? 'on' : ''; $('#netTxt').textContent = on ? 'Online' : 'No reception: saving on phone'; const n = entries.filter(e => !e.synced).length; $('#syncTxt').textContent = S.syncUrl ? (n ? n + ' to sync' : 'All synced') : 'Not linked to sheet'; }
+function setNet(){ const on = navigator.onLine; $('#net').className = on ? 'on' : ''; $('#netTxt').textContent = on ? 'Online' : 'No reception: saving on phone'; const n = entries.filter(e => !e.synced).length; $('#syncTxt').textContent = S.syncUrl ? (S.lastError ? '⚠ Sync problem: see Sync & setup' : n ? n + ' to sync' : 'All synced') : 'Not linked to sheet'; $('#syncTxt').className = S.lastError ? 'warn' : ''; }
 
 /* ---------- views ---------- */
 function show(v){ view = v; document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-current', b.dataset.v === v ? 'page' : 'false')); render(); scrollTo(0,0); }
@@ -229,14 +232,14 @@ bind.card = function(){
     let opts = open.map(([no, l]) => `<option value="${esc(no)}">${esc(no)} (from ${dm(l[0].date)})</option>`).join('');
     if(!e.jobNo || !open.some(([no]) => no === e.jobNo)) e.jobNo = open.length ? open[open.length-1][0] : '';
     $('#job').innerHTML = opts + `<option value="">New job</option>`; $('#job').value = e.jobNo; };
-  const recent = [...new Set([...entries].reverse().map(x => x.customer))].slice(0,4);
-  $('#recent').innerHTML = recent.map(n => `<button type="button" class="chip" data-r="${esc(n)}">${esc(n)}</button>`).join('');
+  const recent = [...new Set([...entries].reverse().map(x => x.customer))].filter(n => farmList().some(s => s.name === n)).slice(0,4);
+  $('#recent').innerHTML = (recent.length ? '<span class="muted" style="align-self:center">Recent:</span>' : '') + recent.map(n => `<button type="button" class="chip" data-r="${esc(n)}">${esc(n)}</button>`).join('');
   const sug = $('#sug');
   const hideSug = () => { sug.classList.add('hidden'); $('#cust').setAttribute('aria-expanded','false'); };
   const showSug = () => { const q = e.customer.trim().toLowerCase(); const all = farmList();
     const m = q ? all.filter(s => (s.name + ' ' + (s.billing||'')).toLowerCase().split(/[\s&–(),'-]+/).some(w => w.startsWith(q)) || s.name.toLowerCase().startsWith(q)) : all;
     if(q && m.length === 1 && m[0].name.toLowerCase() === q){ hideSug(); return; }
-    sug.innerHTML = m.map(s => `<li><button type="button" role="option" data-f="${esc(s.name)}">${esc(s.name)}${s.billing ? ` <small>${esc(s.billing)}</small>` : ''}</button></li>`).join('') || (q ? '<li class="muted">No match. Keep typing to add a new farm.</li>' : '');
+    sug.innerHTML = m.map(s => `<li><button type="button" role="option" data-f="${esc(s.name)}">${esc(s.name)}${s.billing ? ` <small>${esc(s.billing)}</small>` : ''}</button></li>`).join('') || (!all.length ? '<li class="muted">Farm list not loaded yet. Go to Sync &amp; setup and tap Sync now.</li>' : q ? '<li class="muted">No match. Keep typing to add a new farm.</li>' : '');
     sug.classList.toggle('hidden', !sug.innerHTML); $('#cust').setAttribute('aria-expanded', String(!!sug.innerHTML)); };
   sug.addEventListener('pointerdown', ev => ev.preventDefault());
   sug.onclick = ev => { const b = ev.target.closest('[data-f]'); if(!b) return; e.customer = b.dataset.f; $('#cust').value = e.customer; hideSug(); fillSite(); };
@@ -380,8 +383,8 @@ function viewMore(){
   const un = entries.filter(e => !e.synced).length;
   return `<div class="sheet"><div class="frame set"><h1>SYNC &amp; SETUP</h1>
   <p>${entries.length} visits on this phone, <b>${un}</b> waiting to sync.</p>
-  <div class="btns"><button class="btn dark" id="syncNow">Sync now</button><button class="btn" id="csv">Copy all as spreadsheet rows</button></div>
-  <p class="muted" id="lastSync">${S.lastSync ? 'Last synced ' + new Date(S.lastSync).toLocaleString('en-AU') : 'Never synced'}</p>
+  <div class="btns"><button class="btn dark" id="syncNow">Sync now</button><button class="btn" id="testLink">Test the Sheet link</button><button class="btn" id="csv">Copy all as spreadsheet rows</button></div>
+  <p class="muted" id="lastSync">${S.lastSync ? 'Last synced ' + new Date(S.lastSync).toLocaleString('en-AU') : 'Never synced'} · ${farmList().length} farms loaded</p>${S.lastError ? `<p class="warn">Last sync problem: ${esc(S.lastError)}. Your visits are safe on the phone.</p>` : ''}
   <label for="sTech">Your name (as on the time sheet)</label><input id="sTech" value="${esc(S.tech)}">
   <label for="sIni">Initials for job numbers</label><input id="sIni" value="${esc(S.initials)}" maxlength="4" placeholder="e.g. JA">
   <label for="sRego">Usual vehicle rego</label><input id="sRego" value="${esc(S.rego)}">
@@ -389,6 +392,8 @@ function viewMore(){
   <label for="sCrew">Crew names (for "Also on site")</label><input id="sCrew" value="${esc(S.crew)}">
   <label for="sUrl">Sheet link (from the Google Sheet setup)</label><input id="sUrl" value="${esc(S.syncUrl)}" placeholder="https://script.google.com/macros/s/…/exec">
   <div class="btns"><button class="btn dark" id="sSave">Save settings</button></div>
+  <pre id="testOut" class="muted hidden" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f3f3;padding:8px"></pre>
+  <p class="muted">App version ${APP_VERSION} · ${navigator.onLine ? "online" : "offline"}</p>
   <details><summary>Site list (${sites.length} sites)</summary>
    <p class="muted">The site list comes from the Google Sheet each time you sync. You can also paste rows here: Site ID, Site name, Business name, what3words.</p>
    <textarea id="sitePaste" rows="5"></textarea><div class="btns"><button class="btn" id="siteLoad">Load pasted sites</button></div></details>
@@ -398,8 +403,13 @@ function viewMore(){
   </div></div>`;
 }
 bind.more = function(){
-  $('#sSave').onclick = () => { S.tech = $('#sTech').value.trim(); S.initials = $('#sIni').value.trim().toUpperCase(); S.rego = $('#sRego').value.trim(); S.stdHours = parseFloat($('#sStd').value) || 8; S.crew = $('#sCrew').value; S.syncUrl = $('#sUrl').value.trim(); saveAll(); toast('Settings saved'); trySync(); render(); };
+  $('#sSave').onclick = () => { S.tech = $('#sTech').value.trim(); S.initials = $('#sIni').value.trim().toUpperCase(); S.rego = $('#sRego').value.trim(); S.stdHours = parseFloat($('#sStd').value) || 8; S.crew = $('#sCrew').value; S.syncUrl = cleanUrl($('#sUrl').value); saveAll(); toast('Settings saved'); trySync(); render(); };
   $('#syncNow').onclick = () => trySync(true);
+  $('#testLink').onclick = async () => { const o = $('#testOut'); o.classList.remove('hidden'); const u = cleanUrl($('#sUrl').value || S.syncUrl);
+    o.textContent = 'Testing ' + u + ' …';
+    if(!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(u)){ o.textContent = 'This does not look like a web app link. It should start https://script.google.com/macros/s/ and end in /exec.\nYou have: ' + u; return; }
+    try{ const r = await fetch(u + '?action=sites'); const t = await r.text(); o.textContent = 'Reply ' + r.status + ':\n' + t.slice(0, 300); }
+    catch(err){ o.textContent = 'Could not connect: ' + err.name + ': ' + err.message + '\nLink: ' + u; } };
   $('#csv').onclick = () => { const cols = ['date','tech','jobNo','customer','siteId','orderNo','callOut','jobType','equipment','fault','work','start','finish','breakMin','hours','travelMin','parts','notes','status','onCall'];
     copyText([cols.join('\t'), ...entries.map(e => cols.map(c => String(e[c] ?? '').replace(/[\t\n]+/g,' ')).join('\t'))].join('\n')); };
   $('#siteLoad').onclick = () => { const rows = $('#sitePaste').value.split('\n').map(r => r.split(/\t|,/).map(c => c.trim())).filter(r => r[1] && r[0] !== 'Site ID');
@@ -432,6 +442,9 @@ async function trySync(manual){
   if(!navigator.onLine){ if(manual) toast('No reception. It will sync when you are back online.'); return; }
   if(syncing) return; syncing = true;
   try{
+    try{ const r = await fetch(S.syncUrl + '?action=sites', {redirect:'follow'}); const txt = await r.text(); let j; try{ j = JSON.parse(txt); }catch(x){ throw new Error(/<html/i.test(txt) ? 'Google sent a sign-in page instead of data. In Apps Script set Who has access to "Anyone"' : 'Unexpected reply from the Sheet'); }
+      if(j.ok && j.sites && j.sites.length){ sites = j.sites; store.set('sites', sites); } }
+    catch(err){ throw new Error(err.message === 'Failed to fetch' || err.message === 'Load failed' ? 'Could not reach the Sheet link. Check the link, and that Who has access is "Anyone"' : err.message); }
     const post = async body => { const r = await fetch(S.syncUrl, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify(body)}); const j = await r.json(); if(!j.ok) throw new Error(j.error || 'Sheet said no'); return j; };
     const un = entries.filter(e => !e.synced && !String(e.jobNo).startsWith('SAMPLE'));
     const tv = Object.values(travel).filter(t => !t.synced);
@@ -445,9 +458,8 @@ async function trySync(manual){
       await post({action:'photo', id:p.id, entryId:p.entryId, jobNo:e.jobNo, date:e.date, customer:e.customer, data:p.data});
       p.synced = true; await photoPut(p);
     }
-    try{ const r = await fetch(S.syncUrl + '?action=sites'); const j = await r.json(); if(j.ok && j.sites && j.sites.length){ sites = j.sites; store.set('sites', sites); } }catch(e){}
-    S.lastSync = new Date().toISOString(); saveAll(); if(manual) toast('Synced');
-  }catch(err){ if(manual) toast('Sync failed: ' + err.message + '. Your data is safe on the phone.'); }
+    S.lastSync = new Date().toISOString(); S.lastError = ''; saveAll(); if(manual) toast('Synced'); if(view === 'card' && !(document.activeElement && document.activeElement.matches('input,textarea,select'))) render();
+  }catch(err){ S.lastError = err.message; store.set('settings', S); if(manual) toast('Sync failed. Details are in Sync & setup.'); }
   finally{ syncing = false; setNet(); if(view === 'more') render(); }
 }
 
