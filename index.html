@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Job Card</title>
+<meta name="claude:search" content="A phone app for recording service jobs that looks like a paper job costing card, weekly time sheet and daily travel log. A technician fills in one visit at a time, and the app builds the job card and time sheet from those visits. It saves on the phone without reception and syncs to a spreadsheet later.">
+<meta name="theme-color" content="#ffffff">
+<link rel="manifest" href="manifest.json">
+<style>
+/* VOICE: plain, practical, like the office stationery the crew already uses.
+   IDEA: the job costing card, time sheet book and travel log, filled in with blue biro.
+   PICTURE: the paper form itself is the screen, printed lines, labour grid, yellow highlighter on totals.
+   COLOUR and TYPE: white card stock on grey bench, black print, blue ink #1d3f9e for entries, highlighter #f4f046. Arial, as on the forms.
+   LAYOUT: one paper sheet per screen, a tab strip at the bottom like the book dividers. */
+:root{color-scheme:light;--bench:#d9d6cf;--paper:#fff;--print:#1b1b1b;--rule:#9a9a9a;--ink:#1d3f9e;--hi:#f4f046;--warn:#b3261e;--ok:#1d6b35}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bench);color:var(--print);font:16px/1.4 Arial,Helvetica,sans-serif;overflow-x:clip;padding-bottom:84px}
+.sheet{background:var(--paper);max-width:640px;margin:12px auto;padding:14px 14px 18px;border:1px solid #bbb;box-shadow:0 2px 6px rgba(0,0,0,.18)}
+.frame{border:1.5px solid var(--print);padding:12px 12px 14px}
+h1{font-size:20px;text-align:center;margin:0 0 12px;font-weight:700;letter-spacing:.02em}
+h2{font-size:15px;text-align:center;margin:16px 0 6px;font-weight:700}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 14px}
+.f{display:flex;align-items:flex-end;gap:6px;margin:6px 0;font-size:14px}
+.f>span{white-space:nowrap;padding-bottom:6px}
+.f input,.f select,.f textarea{flex:1;border:0;border-bottom:1.5px dotted var(--rule);background:transparent;color:var(--ink);font:16px Arial,Helvetica,sans-serif;padding:6px 2px;border-radius:0;min-height:40px;width:100%}
+.f select{appearance:auto}
+input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+.auto{color:var(--ink);font-size:13px;padding:0 2px 6px;flex:1;border-bottom:1.5px dotted var(--rule);min-height:26px}
+.auto a{color:var(--ink)}
+.lbl{font-size:14px;margin:12px 0 2px}
+.lined{width:100%;border:0;color:var(--ink);font:17px/32px Arial,Helvetica,sans-serif;padding:0 2px;min-height:160px;resize:vertical;
+ background:repeating-linear-gradient(transparent 0 31px,var(--rule) 31px 32px);background-attachment:local;border-radius:0}
+.lined.short{min-height:96px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.chip{border:1.5px solid var(--print);background:#fff;color:var(--print);border-radius:4px;padding:0 12px;min-height:40px;font:15px Arial,sans-serif}
+.chip[aria-pressed=true]{background:var(--print);color:#fff}
+.tick{display:flex;align-items:center;gap:10px;font-size:14px;min-height:44px}
+.tick input{width:24px;height:24px;accent-color:#1b1b1b}
+table.grid{width:100%;border-collapse:collapse;font-size:13px;table-layout:fixed}
+.grid th,.grid td{border:1.5px solid var(--print);padding:4px 5px;height:30px;vertical-align:middle}
+.grid th{font-weight:700;text-align:center}
+.grid td{color:var(--ink);font-size:14px}
+.grid td.num{text-align:right;white-space:nowrap}
+.oc th,.oc td{font-size:12px;padding:3px;overflow-wrap:anywhere}
+.grid .mid{border-left-width:3px}
+.lab input{width:100%;border:0;font:15px Arial;color:var(--ink);background:transparent;min-height:34px;padding:0 2px}
+.hours{font-size:28px;color:var(--ink);font-weight:700}
+.save{display:block;width:100%;min-height:54px;margin-top:16px;border:0;background:var(--print);color:#fff;font:700 18px Arial;border-radius:6px}
+.btn{min-height:44px;padding:0 14px;border:1.5px solid var(--print);background:#fff;font:15px Arial;border-radius:6px;color:var(--print)}
+.btn.dark{background:var(--print);color:#fff}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0}
+.muted{color:#555;font-size:13px}
+.hl{background:var(--hi);padding:10px 12px;margin-top:0;border:1.5px solid var(--print);border-top:0;font-size:18px;color:var(--ink)}
+.desc{white-space:pre-wrap;color:var(--ink);font:16px/32px Arial;min-height:224px;background:repeating-linear-gradient(transparent 0 31px,var(--rule) 31px 32px);padding:0 2px}
+.list{list-style:none;margin:0;padding:0}
+.list li{border-bottom:1px dotted var(--rule)}
+.list button{all:unset;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;width:100%;padding:10px 2px;cursor:pointer;min-height:44px}
+.list b{font-weight:700}.list small{color:#555}
+.tag{font-size:12px;border:1px solid currentColor;border-radius:3px;padding:1px 6px;white-space:nowrap;align-self:start}
+.tag.done{color:var(--ok)}.tag.stage{color:#8a5a00}.tag.open{color:#555}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#fff;border-top:1.5px solid var(--print);padding-bottom:env(safe-area-inset-bottom);z-index:5}
+nav button{flex:1;min-height:60px;border:0;border-right:1px solid #ccc;background:#fff;font:600 13px Arial;color:var(--print)}
+nav button[aria-current=page]{background:var(--hi)}
+#status{max-width:640px;margin:8px auto 0;padding:0 14px;font-size:13px;display:flex;justify-content:space-between;gap:8px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#888;margin-right:5px}
+.on .dot{background:var(--ok)}
+#toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:#1b1b1b;color:#fff;padding:10px 16px;border-radius:6px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9;max-width:90vw}
+#toast.show{opacity:1}
+@media (prefers-reduced-motion:reduce){#toast{transition:none}}
+.thumbs{display:flex;gap:6px;flex-wrap:wrap}.thumbs img{width:72px;height:72px;object-fit:cover;border:1px solid #999}
+.warn{color:var(--warn)}
+.week{display:flex;align-items:center;gap:8px;margin:0 0 10px}
+.week input{font:16px Arial;min-height:40px;border:1.5px solid var(--print);border-radius:4px;padding:0 8px}
+.day{font-weight:700;font-size:12px;color:var(--print)!important;text-align:center}
+.day small{display:block;font-weight:400;color:var(--ink)}
+details{margin-top:14px}summary{min-height:44px;display:flex;align-items:center;font-weight:700;cursor:pointer}
+.set label{display:block;font-size:14px;margin:10px 0 4px}
+.set input,.set textarea{width:100%;font:16px Arial;border:1.5px solid #888;border-radius:4px;padding:8px;min-height:44px}
+.hidden{display:none!important}
+@media (max-width:420px){.row{grid-template-columns:minmax(0,1fr)}.sheet{margin:8px 6px;padding:8px}.frame{padding:10px 8px}}
+@media print{body{background:#fff;padding:0}nav,#status,.btns,.week,.noprint{display:none!important}.sheet{box-shadow:none;border:0;margin:0;max-width:none}}
+</style>
+</head>
+<body>
+<div id="status"><span id="net"><span class="dot"></span><span id="netTxt">Offline</span></span><span id="syncTxt"></span></div>
+<main id="app"></main>
+<nav>
+ <button data-v="card" aria-current="page">Job card</button>
+ <button data-v="jobs">Jobs</button>
+ <button data-v="time">Time sheet</button>
+ <button data-v="travel">Travel log</button>
+ <button data-v="more">Sync &amp; setup</button>
+</nav>
+<div id="toast" role="status"></div>
+<script>
+{
+const SITES_BUILTIN = /*SITES*/[];
+const $ = s => document.querySelector(s);
+const bind = {};
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem('jr.'+k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem('jr.'+k, JSON.stringify(v)); return true; }catch(e){ toast('Phone storage full or blocked'); return false; } }
+};
+let S = Object.assign({tech:'', initials:'', rego:'', syncUrl:'', stdHours:8, crew:'Dean, Tim, Ryan, Bailey, Jai', nextJob:1}, store.get('settings', {}));
+let entries = store.get('entries', []);
+let travel = store.get('travel', {});
+let sites = store.get('sites', null) || SITES_BUILTIN;
+let view = 'card', editing = null, openJob = null, weekEnd = sundayOf(today());
+
+/* ---------- photo store (IndexedDB) ---------- */
+let dbp = null;
+function db(){ if(dbp) return dbp; dbp = new Promise((res, rej) => { try{ const r = indexedDB.open('jr', 1); r.onupgradeneeded = () => r.result.createObjectStore('photos', {keyPath:'id'}); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }catch(e){ rej(e); } }); return dbp; }
+async function photoPut(p){ const d = await db(); return new Promise((res, rej) => { const t = d.transaction('photos','readwrite'); t.objectStore('photos').put(p); t.oncomplete = res; t.onerror = () => rej(t.error); }); }
+async function photoGet(id){ const d = await db(); return new Promise(res => { const r = d.transaction('photos').objectStore('photos').get(id); r.onsuccess = () => res(r.result); r.onerror = () => res(null); }); }
+async function photoAll(){ const d = await db(); return new Promise(res => { const r = d.transaction('photos').objectStore('photos').getAll(); r.onsuccess = () => res(r.result || []); r.onerror = () => res([]); }); }
+function shrink(file){ return new Promise((res, rej) => { const img = new Image(); const u = URL.createObjectURL(file); img.onload = () => { const k = Math.min(1, 1280 / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width*k); c.height = Math.round(img.height*k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u); res(c.toDataURL('image/jpeg', .6)); }; img.onerror = rej; img.src = u; }); }
+
+/* ---------- dates and times ---------- */
+function pad(n){ return String(n).padStart(2,'0'); }
+function ymd(d){ return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
+function today(){ return ymd(new Date()); }
+function parseD(s){ const [y,m,d] = s.split('-').map(Number); return new Date(y, m-1, d); }
+function addDays(s, n){ const d = parseD(s); d.setDate(d.getDate()+n); return ymd(d); }
+function sundayOf(s){ const d = parseD(s); return addDays(s, (7 - d.getDay()) % 7); }
+function dm(s){ const d = parseD(s); return d.getDate()+'/'+(d.getMonth()+1); }
+function dmy(s){ const d = parseD(s); return d.getDate()+'/'+(d.getMonth()+1)+'/'+String(d.getFullYear()).slice(2); }
+const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+function mins(t){ if(!t) return null; const [h,m] = t.split(':').map(Number); return h*60+m; }
+function nowRounded(){ const d = new Date(); let m = Math.round((d.getHours()*60+d.getMinutes())/15)*15; m = Math.min(m, 23*60+45); return pad(Math.floor(m/60))+':'+pad(m%60); }
+function calcHours(st, fi, br){ const a = mins(st), b = mins(fi); if(a==null || b==null) return 0; let d = b - a; if(d < 0) d += 1440; return Math.max(0, Math.round((d - (br||0)) / 15) / 4); }
+function hrs(n){ n = +n || 0; const w = Math.floor(n), f = n - w; const fr = {0:'',.25:'¼',.5:'½',.75:'¾'}[f]; return fr === undefined ? String(+n.toFixed(2)) : (w ? w : (fr ? '' : '0')) + fr; }
+function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
+
+/* ---------- helpers ---------- */
+function toast(m){ const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2600); }
+function saveAll(){ store.set('entries', entries); store.set('settings', S); store.set('travel', travel); }
+function crew(){ return S.crew.split(',').map(s => s.trim()).filter(Boolean); }
+function siteBy(name){ const n = (name||'').trim().toLowerCase(); return sites.find(s => s.name.toLowerCase() === n || (s.billing && s.billing.toLowerCase() === n)); }
+function jobs(){ const m = new Map(); for(const e of [...entries].sort((a,b) => (a.date+a.start).localeCompare(b.date+b.start))){ if(!m.has(e.jobNo)) m.set(e.jobNo, []); m.get(e.jobNo).push(e); } return m; }
+function jobStatus(list){ return list[list.length-1].status || 'open'; }
+const STATUS = {open:'Still going', stage:'Bill this stage', done:'Job finished'};
+function newJobNo(){ const ini = (S.initials || S.tech.slice(0,2) || 'XX').toUpperCase(); let n = S.nextJob || 1, no; do { no = ini + '-' + String(n).padStart(4,'0'); n++; } while(entries.some(e => e.jobNo === no)); return no; }
+function setNet(){ const on = navigator.onLine; $('#net').className = on ? 'on' : ''; $('#netTxt').textContent = on ? 'Online' : 'No reception: saving on phone'; const n = entries.filter(e => !e.synced).length; $('#syncTxt').textContent = S.syncUrl ? (n ? n + ' to sync' : 'All synced') : 'Not linked to sheet'; }
+
+/* ---------- views ---------- */
+function show(v){ view = v; document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-current', b.dataset.v === v ? 'page' : 'false')); render(); scrollTo(0,0); }
+function render(){ setNet(); const r = {card:viewCard, jobs:viewJobs, time:viewTime, travel:viewTravel, more:viewMore}[view]; $('#app').innerHTML = r(); bind[view] && bind[view](); }
+
+/* ---- New / edit visit, laid out as the Job Costing Card ---- */
+function blankEntry(){
+  const t = today(); const mine = entries.filter(e => e.date === t && e.tech === S.tech).sort((a,b) => (b.finish||'').localeCompare(a.finish||''));
+  return {id:uid(), tech:S.tech, date:t, jobNo:'', customer:'', siteId:'', farmNo:'', address:'', orderNo:'', callOut:false, jobType:'', equipment:'', fault:'', work:'', start: mine[0] ? mine[0].finish : '07:00', finish: nowRounded(), breakMin:0, hours:0, others:[], travelMin:0, parts:'', notes:'', photos:[], status:'open', onCall:false, ocStartKm:'', ocEndKm:''};
+}
+function viewCard(){
+  const e = editing || (editing = blankEntry());
+  if(!e.tech) e.tech = S.tech;
+  const types = ['Preventive','Reactive','Install','Workshop'];
+  const others = crew().filter(n => n.toLowerCase() !== (S.tech||'').toLowerCase());
+  return `<div class="sheet"><div class="frame">
+  <h1>JOB COSTING CARD</h1>
+  ${S.tech ? '' : `<p class="warn">Put your name in Sync &amp; setup first, so the card and time sheet know who you are.</p>`}
+  <div class="row">
+   <label class="f"><span>Date:</span><input type="date" id="date" value="${esc(e.date)}"></label>
+   <label class="f"><span>Technician:</span><input id="tech" value="${esc(e.tech)}" autocomplete="off"></label>
+  </div>
+  <label class="f"><span>Customer Name:</span><input id="cust" list="sitelist" value="${esc(e.customer)}" placeholder="Start typing…" autocomplete="off"></label>
+  <datalist id="sitelist">${sites.filter(s => s.active !== 'No').map(s => `<option value="${esc(s.name)}">`).join('')}</datalist>
+  <div class="chips" id="recent"></div>
+  <div class="row">
+   <div class="f"><span>Farm No:</span><div class="auto" id="farm"></div></div>
+   <label class="f"><span>Job No:</span><select id="job"></select></label>
+  </div>
+  <div class="f"><span>Address:</span><div class="auto" id="addr"></div></div>
+  <div class="row">
+   <label class="f"><span>Order No:</span><input id="order" value="${esc(e.orderNo)}" autocomplete="off"></label>
+   <label class="tick"><input type="checkbox" id="callout" ${e.callOut?'checked':''}> CALL OUT</label>
+  </div>
+  <div class="chips" id="types">${types.map(t => `<button type="button" class="chip" aria-pressed="${e.jobType===t}" data-t="${t}">${t}</button>`).join('')}</div>
+  <label class="f"><span>Equipment:</span><input id="equip" list="equiplist" value="${esc(e.equipment)}" placeholder="e.g. acid dosing pump" autocomplete="off"></label>
+  <datalist id="equiplist">${[...new Set(entries.map(x => x.equipment).filter(Boolean))].map(x => `<option value="${esc(x)}">`).join('')}</datalist>
+  <label class="f ${e.jobType==='Reactive'?'':'hidden'}" id="faultRow"><span>Fault found:</span><input id="fault" value="${esc(e.fault)}" autocomplete="off"></label>
+  <div class="lbl">Description of Completed Works: <span class="muted">(tap the mic on your keyboard to talk)</span></div>
+  <textarea class="lined" id="work" rows="5">${esc(e.work)}</textarea>
+
+  <h2>LABOUR</h2>
+  <table class="grid lab"><thead><tr><th>START</th><th>FINISH</th><th>BREAK</th><th>HOURS</th></tr></thead>
+  <tbody><tr><td><input type="time" id="start" value="${esc(e.start)}"></td><td><input type="time" id="finish" value="${esc(e.finish)}"></td>
+  <td><select id="brk" style="width:100%;border:0;font:15px Arial;color:var(--ink);background:transparent;min-height:34px">${[0,15,30,45,60].map(m => `<option value="${m}" ${+e.breakMin===m?'selected':''}>${m} min</option>`).join('')}</select></td>
+  <td class="num"><span class="hours" id="hrs">${hrs(e.hours)}</span></td></tr></tbody></table>
+  <div class="lbl">Also on site <span class="muted">(adds their hours to the job card, not your time sheet)</span></div>
+  <div class="chips" id="others">${others.map(n => { const o = e.others.find(x => x.name === n); return `<button type="button" class="chip" aria-pressed="${!!o}" data-n="${esc(n)}">${esc(n)}</button>`; }).join('')}</div>
+  <div id="otherHrs"></div>
+  <div class="lbl">Travel time to this site</div>
+  <div class="chips" id="trav">${[0,15,30,45,60,90,120].map(m => `<button type="button" class="chip" aria-pressed="${+e.travelMin===m}" data-m="${m}">${m ? (m<60 ? m+' min' : hrs(m/60)+' h') : 'None'}</button>`).join('')}</div>
+
+  <div class="lbl">Parts used <span class="muted">(one per line, e.g. 2 × pulsator rubber)</span></div>
+  <textarea class="lined short" id="parts" rows="3">${esc(e.parts)}</textarea>
+  <div class="lbl">Photos</div>
+  <div class="thumbs" id="thumbs"></div>
+  <label class="btn" style="display:inline-flex;align-items:center;margin-top:6px">Add photo<input type="file" id="photo" accept="image/*" capture="environment" multiple hidden></label>
+  <div class="lbl">Notes: frustrations, ideas, follow-ups</div>
+  <textarea class="lined short" id="notes" rows="2">${esc(e.notes)}</textarea>
+
+  <div class="lbl">Where is this job at?</div>
+  <div class="chips" id="stat">${Object.entries(STATUS).map(([k,v]) => `<button type="button" class="chip" aria-pressed="${e.status===k}" data-s="${k}">${v}</button>`).join('')}</div>
+  <label class="tick"><input type="checkbox" id="oncall" ${e.onCall?'checked':''}> On call (after hours)</label>
+  <div class="row ${e.onCall?'':'hidden'}" id="ocRow">
+   <label class="f"><span>Start km:</span><input id="ocs" inputmode="numeric" value="${esc(e.ocStartKm)}"></label>
+   <label class="f"><span>End km:</span><input id="oce" inputmode="numeric" value="${esc(e.ocEndKm)}"></label>
+  </div>
+  <button class="save" id="save">${entries.some(x => x.id === e.id) ? 'Save changes' : 'Save visit'}</button>
+  ${entries.some(x => x.id === e.id) ? `<div class="btns"><button class="btn" id="cancel">Cancel edit</button><button class="btn" id="del">Delete this visit</button></div>` : ''}
+  </div></div>`;
+}
+bind.card = function(){
+  const e = editing;
+  const fillSite = () => { const s = siteBy(e.customer); e.siteId = s ? s.id : ''; e.farmNo = s ? s.id : ''; e.address = s ? s.w3w : '';
+    $('#farm').innerHTML = s ? esc(s.id) + (s.billing ? ` <span class="muted">(${esc(s.billing)})</span>` : '') : (e.customer ? '<span class="warn">Not in site list. It will be added for checking.</span>' : '');
+    $('#addr').innerHTML = s && s.w3w ? `<a href="https://what3words.com/${esc(s.w3w.replace(/^\/+/,''))}" target="_blank" rel="noopener">${esc(s.w3w)}</a>` : '';
+    fillJobs(); };
+  const fillJobs = () => { const m = jobs(); const open = [...m.entries()].filter(([no, l]) => l[0].customer.toLowerCase() === e.customer.trim().toLowerCase() && e.customer && (jobStatus(l) !== 'done' || no === e.jobNo));
+    let opts = open.map(([no, l]) => `<option value="${esc(no)}">${esc(no)} (from ${dm(l[0].date)})</option>`).join('');
+    if(!e.jobNo || !open.some(([no]) => no === e.jobNo)) e.jobNo = open.length ? open[open.length-1][0] : '';
+    $('#job').innerHTML = opts + `<option value="">New job</option>`; $('#job').value = e.jobNo; };
+  const recent = [...new Set([...entries].reverse().map(x => x.customer))].slice(0,4);
+  $('#recent').innerHTML = recent.map(n => `<button type="button" class="chip" data-r="${esc(n)}">${esc(n)}</button>`).join('');
+  $('#recent').onclick = ev => { const b = ev.target.closest('[data-r]'); if(!b) return; e.customer = b.dataset.r; $('#cust').value = e.customer; fillSite(); };
+  const reHours = () => { e.hours = calcHours(e.start, e.finish, +e.breakMin); $('#hrs').textContent = hrs(e.hours); e.others.forEach(o => { if(!o.edited) o.hours = e.hours; }); drawOthers(); };
+  const drawOthers = () => { $('#otherHrs').innerHTML = e.others.map((o,i) => `<label class="f"><span>${esc(o.name)} hours:</span><input inputmode="decimal" data-i="${i}" value="${o.hours}"></label>`).join(''); };
+  const pressOne = (box, attr, cb) => { box.onclick = ev => { const b = ev.target.closest('[data-'+attr+']'); if(!b) return; box.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === b)); cb(b.dataset[attr]); }; };
+  const on = (id, k, f) => { $(id).addEventListener('input', ev => { e[k] = f ? f(ev.target) : ev.target.value; }); };
+  on('#date','date'); on('#tech','tech'); on('#order','orderNo'); on('#equip','equipment'); on('#fault','fault'); on('#work','work'); on('#parts','parts'); on('#notes','notes'); on('#ocs','ocStartKm'); on('#oce','ocEndKm');
+  $('#cust').addEventListener('input', ev => { e.customer = ev.target.value; fillSite(); });
+  $('#job').onchange = ev => { e.jobNo = ev.target.value; };
+  $('#callout').onchange = ev => { e.callOut = ev.target.checked; };
+  $('#oncall').onchange = ev => { e.onCall = ev.target.checked; $('#ocRow').classList.toggle('hidden', !e.onCall); };
+  pressOne($('#types'), 't', v => { e.jobType = v; $('#faultRow').classList.toggle('hidden', v !== 'Reactive'); });
+  pressOne($('#trav'), 'm', v => { e.travelMin = +v; });
+  pressOne($('#stat'), 's', v => { e.status = v; });
+  ['#start','#finish'].forEach(id => $(id).addEventListener('input', ev => { e[id.slice(1)] = ev.target.value; reHours(); }));
+  $('#brk').onchange = ev => { e.breakMin = +ev.target.value; reHours(); };
+  $('#others').onclick = ev => { const b = ev.target.closest('[data-n]'); if(!b) return; const n = b.dataset.n, i = e.others.findIndex(o => o.name === n);
+    if(i >= 0) e.others.splice(i,1); else e.others.push({name:n, hours:e.hours}); b.setAttribute('aria-pressed', i < 0); drawOthers(); };
+  $('#otherHrs').addEventListener('input', ev => { const i = +ev.target.dataset.i; e.others[i].hours = parseFloat(ev.target.value) || 0; e.others[i].edited = true; });
+  const drawThumbs = async () => { const out = []; for(const id of e.photos){ const p = await photoGet(id).catch(() => null); if(p) out.push(`<img src="${p.data}" alt="Job photo">`); } $('#thumbs').innerHTML = out.join('') || '<span class="muted">None yet</span>'; };
+  $('#photo').onchange = async ev => { for(const f of ev.target.files){ try{ const data = await shrink(f); const id = uid(); await photoPut({id, entryId:e.id, data, synced:false}); e.photos.push(id); }catch(err){ toast('Could not add that photo'); } } drawThumbs(); };
+  $('#save').onclick = () => {
+    if(!e.customer.trim()){ toast('Customer name is needed'); $('#cust').focus(); return; }
+    if(!e.work.trim()){ toast('Add a line on the work done'); $('#work').focus(); return; }
+    if(!e.tech.trim()){ toast('Technician name is needed'); $('#tech').focus(); return; }
+    e.customer = e.customer.trim(); e.hours = calcHours(e.start, e.finish, +e.breakMin);
+    if(!e.jobNo){ e.jobNo = newJobNo(); S.nextJob = (parseInt(e.jobNo.split('-')[1]) || 0) + 1; }
+    if(!S.tech) S.tech = e.tech.trim();
+    e.updated = new Date().toISOString(); e.synced = false;
+    const i = entries.findIndex(x => x.id === e.id); if(i >= 0) entries[i] = e; else entries.push(e);
+    saveAll(); toast('Saved to ' + e.jobNo + (navigator.onLine && S.syncUrl ? '. Syncing…' : '. Will sync when online.'));
+    editing = null; trySync(); show('card');
+  };
+  if($('#cancel')) $('#cancel').onclick = () => { editing = null; show('jobs'); };
+  if($('#del')) $('#del').onclick = ev => { if(ev.target.dataset.sure){ entries = entries.filter(x => x.id !== e.id); store.set('deleted', [...store.get('deleted', []), e.id]); saveAll(); editing = null; toast('Visit deleted'); trySync(); show('jobs'); } else { ev.target.dataset.sure = 1; ev.target.textContent = 'Tap again to delete'; ev.target.classList.add('warn'); } };
+  fillSite(); drawOthers(); drawThumbs();
+};
+
+/* ---- Jobs list and the finished Job Costing Card ---- */
+function viewJobs(){
+  const m = jobs();
+  if(openJob && m.has(openJob)) return jobCard(openJob, m.get(openJob));
+  const rows = [...m.entries()].reverse().map(([no, l]) => { const st = jobStatus(l), h = l.reduce((a,e) => a + e.hours + e.others.reduce((b,o) => b + (+o.hours||0), 0), 0);
+    return `<li><button data-j="${esc(no)}"><b>${esc(l[0].customer)}</b><span class="tag ${st}">${STATUS[st]}</span><small>${esc(no)} · ${dm(l[0].date)}${l.length>1 ? '–'+dm(l[l.length-1].date) : ''} · ${l.length} visit${l.length>1?'s':''}</small><small>${hrs(h)} h</small></button></li>`; }).join('');
+  return `<div class="sheet"><div class="frame"><h1>JOBS</h1>${rows ? `<ul class="list" id="jl">${rows}</ul>` : '<p class="muted">No jobs yet. Fill in a Job card and it shows up here.</p>'}</div></div>`;
+}
+function labourLines(l){ const out = []; for(const e of l){ out.push({d:e.date, h:e.hours, n:e.tech}); for(const o of e.others) out.push({d:e.date, h:+o.hours||0, n:o.name}); } return out; }
+function jobCard(no, l){
+  const f = l[0], st = jobStatus(l), lab = labourLines(l), rows = Math.max(7, Math.ceil(lab.length/2));
+  const cell = x => x ? `<td>${dm(x.d)}</td><td class="num">${hrs(x.h)}</td><td>${esc(x.n)}</td>` : '<td></td><td></td><td></td>';
+  let grid = ''; for(let i = 0; i < rows; i++){ const a = lab[i], b = lab[i+rows]; grid += `<tr>${cell(a)}${cell(b).replace('<td>','<td class="mid">')}</tr>`; }
+  const desc = l.map(e => `${dm(e.date)}  ${e.work.trim()}${e.fault ? ' (fault: '+e.fault+')' : ''}`).join('\n');
+  const parts = l.flatMap(e => e.parts.split('\n').map(p => p.trim()).filter(Boolean));
+  const total = lab.reduce((a,x) => a + x.h, 0);
+  const orders = [...new Set(l.map(e => e.orderNo).filter(Boolean))].join(', ');
+  return `<div class="sheet" id="paper"><div class="frame">
+  <h1>JOB COSTING CARD</h1>
+  <div class="row"><div class="f"><span>Date:</span><div class="auto">${dmy(f.date)}</div></div><div class="f"><span>Invoice No:</span><div class="auto"></div></div></div>
+  <div class="row"><div class="f"><span>Customer Name:</span><div class="auto">${esc(f.customer)}</div></div><div class="f"><span>Farm No:</span><div class="auto">${esc(f.farmNo)}</div></div></div>
+  <div class="f"><span>Address</span><div class="auto">${esc(f.address)}</div></div>
+  <div class="row"><div class="f"><span>Order No:</span><div class="auto">${esc(orders)}</div></div><div class="f"><span>Technician:</span><div class="auto">${esc(f.tech)}</div></div></div>
+  <div class="row"><div class="f"><span>Job No:</span><div class="auto">${esc(no)}</div></div><div class="tick">${l.some(e => e.callOut) ? '☑' : '☐'} CALL OUT</div></div>
+  <div class="lbl">Description of Completed Works:</div>
+  <div class="desc">${esc(desc)}</div>
+  <h2>LABOUR</h2>
+  <table class="grid"><thead><tr><th>DATE</th><th>HOURS</th><th>NAME</th><th class="mid">DATE</th><th>HOURS</th><th>NAME</th></tr></thead><tbody>${grid}</tbody></table>
+  <div class="hl">Total labour: ${hrs(total)} h${parts.length ? '' : ''}</div>
+  ${parts.length ? `<h2>PARTS USED</h2><div class="desc" style="min-height:0">${esc(parts.join('\n'))}</div>` : ''}
+  <p class="muted">Status: ${STATUS[st]}</p>
+  <div class="btns"><button class="btn" id="back">Back</button><button class="btn" id="copy">Copy for owner</button><button class="btn" id="print">Print</button><button class="btn dark" id="addv">Add a visit</button></div>
+  <div class="lbl noprint">Visits (tap to fix one)</div>
+  <ul class="list noprint" id="vl">${l.map(e => `<li><button data-e="${e.id}"><b>${dm(e.date)} ${esc(e.start)}–${esc(e.finish)}</b><small>${hrs(e.hours)} h</small><small>${esc(e.work.slice(0,60))}</small><small>${e.synced ? 'synced' : 'on phone'}</small></button></li>`).join('')}</ul>
+  </div></div>`;
+}
+bind.jobs = function(){
+  if($('#jl')) $('#jl').onclick = ev => { const b = ev.target.closest('[data-j]'); if(b){ openJob = b.dataset.j; render(); scrollTo(0,0); } };
+  if(!$('#paper')) return;
+  const l = jobs().get(openJob);
+  $('#back').onclick = () => { openJob = null; render(); };
+  $('#print').onclick = () => { try{ window.print(); }catch(e){ toast('Printing is not available here'); } };
+  $('#addv').onclick = () => { editing = blankEntry(); Object.assign(editing, {customer:l[0].customer, jobNo:openJob, orderNo:l[0].orderNo, jobType:l[l.length-1].jobType, equipment:l[l.length-1].equipment}); openJob = null; show('card'); };
+  $('#vl').onclick = ev => { const b = ev.target.closest('[data-e]'); if(!b) return; editing = JSON.parse(JSON.stringify(entries.find(x => x.id === b.dataset.e))); openJob = null; show('card'); };
+  $('#copy').onclick = () => { const f = l[0]; const lab = labourLines(l);
+    const txt = `JOB COSTING CARD  ${openJob}\nDate: ${dmy(f.date)}\nCustomer: ${f.customer}${f.farmNo ? '  Farm No: '+f.farmNo : ''}\nAddress: ${f.address}\nOrder No: ${[...new Set(l.map(e => e.orderNo).filter(Boolean))].join(', ')}\nTechnician: ${f.tech}${l.some(e => e.callOut) ? '\nCALL OUT' : ''}\n\nWork done:\n${l.map(e => dm(e.date)+'  '+e.work.trim()).join('\n')}\n\nLabour:\n${lab.map(x => dm(x.d)+'  '+hrs(x.h)+' h  '+x.n).join('\n')}\nTotal: ${hrs(lab.reduce((a,x) => a+x.h, 0))} h\n${l.some(e => e.parts.trim()) ? '\nParts:\n'+l.map(e => e.parts.trim()).filter(Boolean).join('\n')+'\n' : ''}\nStatus: ${STATUS[jobStatus(l)]}`;
+    copyText(txt); };
+};
+function copyText(t){ (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Copied. Paste it into a text or email.'), () => { const a = document.createElement('textarea'); a.value = t; document.body.append(a); a.select(); try{ document.execCommand('copy'); toast('Copied'); }catch(e){ toast('Copy failed'); } a.remove(); }); }
+
+/* ---- Weekly time sheet ---- */
+function weekPicker(){ return `<div class="week noprint"><button class="btn" id="wPrev" aria-label="Previous week">‹</button><label>Week ending <input type="date" id="wEnd" value="${weekEnd}"></label><button class="btn" id="wNext" aria-label="Next week">›</button></div>`; }
+function bindWeek(){ $('#wPrev').onclick = () => { weekEnd = addDays(weekEnd,-7); render(); }; $('#wNext').onclick = () => { weekEnd = addDays(weekEnd,7); render(); }; $('#wEnd').onchange = ev => { if(ev.target.value){ weekEnd = sundayOf(ev.target.value); render(); } }; }
+function weekData(){
+  const days = []; for(let i = 6; i >= 0; i--) days.push(addDays(weekEnd, -i));
+  return days.map(d => { const l = entries.filter(e => e.date === d && e.tech === S.tech).sort((a,b) => a.start.localeCompare(b.start)); const h = l.reduce((a,e) => a + e.hours, 0); return {d, l, h, ot: Math.max(0, h - (+S.stdHours||8))}; });
+}
+function viewTime(){
+  const wd = weekData(), tot = wd.reduce((a,x) => a + x.h, 0), ot = wd.reduce((a,x) => a + x.ot, 0);
+  const body = wd.filter((x,i) => i < 5 || x.l.length).map(x => { const n = Math.max(3, x.l.length); let r = '';
+    for(let i = 0; i < n; i++){ const e = x.l[i]; r += `<tr>${i === 0 ? `<td class="day" rowspan="${n}">${DAYS[parseD(x.d).getDay()].toUpperCase()}<small>${dm(x.d)}</small></td>` : ''}<td>${e ? esc(e.customer) : ''}</td><td class="num">${e ? esc(e.start) : ''}</td><td class="num">${e ? esc(e.finish) : ''}</td><td class="num">${e ? hrs(e.hours) : ''}</td></tr>`; }
+    return r; }).join('');
+  return `<div class="sheet" id="paper"><div class="frame">${weekPicker()}
+  <div class="f"><span>NAME:</span><div class="auto">${esc(S.tech) || '<span class="warn">Set your name in Sync &amp; setup</span>'}</div></div>
+  <div class="f"><span>Week Ending:</span><div class="auto">${dmy(weekEnd)}</div></div>
+  <table class="grid" style="margin-top:8px"><colgroup><col style="width:15%"><col><col style="width:15%"><col style="width:15%"><col style="width:14%"></colgroup>
+  <thead><tr><th>DAY</th><th>Customer Name</th><th>Start</th><th>Finish</th><th>HOURS</th></tr></thead><tbody>${body}
+  <tr><td colspan="4" style="text-align:right;color:var(--print);font-weight:700">Total Hours</td><td class="num"><b>${hrs(tot)}</b></td></tr></tbody></table>
+  <div class="hl">${hrs(tot - ot)} hrs ${ot ? `+ ${hrs(ot)} hrs O/T` : ''}</div>
+  <p class="muted">O/T counts hours over ${+S.stdHours||8} in a day. Change that in Sync &amp; setup.</p>
+  <div class="btns"><button class="btn" id="copy">Copy for payroll</button><button class="btn" id="print">Print</button></div></div></div>`;
+}
+bind.time = function(){ bindWeek(); $('#print').onclick = () => { try{ window.print(); }catch(e){ toast('Printing is not available here'); } };
+  $('#copy').onclick = () => { const wd = weekData(), tot = wd.reduce((a,x) => a+x.h, 0), ot = wd.reduce((a,x) => a+x.ot, 0);
+    copyText(`TIME SHEET\nName: ${S.tech}\nWeek ending: ${dmy(weekEnd)}\n\n` + wd.filter(x => x.l.length).map(x => `${DAYS[parseD(x.d).getDay()]} ${dm(x.d)}\n` + x.l.map(e => `  ${e.customer}  ${e.start}–${e.finish}  ${hrs(e.hours)} h`).join('\n')).join('\n') + `\n\nTotal hours: ${hrs(tot)}  (${hrs(tot-ot)} + ${hrs(ot)} O/T)`); }; };
+
+/* ---- Daily travel log and days on call ---- */
+function tkey(d){ return d + '|' + S.tech; }
+function viewTravel(){
+  const days = []; for(let i = 6; i >= 0; i--) days.push(addDays(weekEnd, -i));
+  const oc = entries.filter(e => e.onCall && e.tech === S.tech && days.includes(e.date)).sort((a,b) => (a.date+a.start).localeCompare(b.date+b.start));
+  const och = oc.reduce((a,e) => a + e.hours, 0);
+  return `<div class="sheet" id="paper"><div class="frame">${weekPicker()}
+  <h1>DAILY TRAVEL LOG</h1>
+  <table class="grid lab"><colgroup><col style="width:22%"><col><col style="width:22%"><col style="width:22%"></colgroup><thead><tr><th>Day</th><th>Rego</th><th>AM Kms</th><th>PM Kms</th></tr></thead><tbody>
+  ${days.map(d => { const t = travel[tkey(d)] || {}; return `<tr><td class="day">${DAYS[parseD(d).getDay()]}<small>${dm(d)}</small></td><td><input data-d="${d}" data-k="rego" value="${esc(t.rego ?? (d === today() ? S.rego : ''))}" placeholder="${d <= today() ? esc(S.rego) : ''}"></td><td><input data-d="${d}" data-k="am" inputmode="numeric" value="${esc(t.am ?? '')}"></td><td><input data-d="${d}" data-k="pm" inputmode="numeric" value="${esc(t.pm ?? '')}"></td></tr>`; }).join('')}
+  </tbody></table>
+  <h2>DAYS ON CALL</h2>
+  <table class="grid oc"><colgroup><col style="width:13%"><col><col style="width:14%"><col style="width:14%"><col style="width:15%"><col style="width:15%"></colgroup><thead><tr><th>DATE</th><th>Customer Name</th><th>Start HR</th><th>Finish HR</th><th>Start KMs</th><th>End KMs</th></tr></thead><tbody>
+  ${oc.map(e => `<tr><td>${dm(e.date)}</td><td>${esc(e.customer)}</td><td class="num">${esc(e.start)}</td><td class="num">${esc(e.finish)}</td><td class="num">${esc(e.ocStartKm)}</td><td class="num">${esc(e.ocEndKm)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Tick "On call" on a job card and it lands here.</td></tr>'}
+  <tr><td colspan="5" style="text-align:right;color:var(--print);font-weight:700">Total Hours on Call</td><td class="num"><b>${hrs(och)}</b></td></tr></tbody></table>
+  <div class="btns"><button class="btn" id="print">Print</button></div></div></div>`;
+}
+bind.travel = function(){ bindWeek(); $('#print').onclick = () => { try{ window.print(); }catch(e){ toast('Printing is not available here'); } };
+  $('#paper').addEventListener('change', ev => { const i = ev.target; if(!i.dataset.d) return; const k = tkey(i.dataset.d); travel[k] = Object.assign({date:i.dataset.d, tech:S.tech}, travel[k], {[i.dataset.k]: i.value.trim(), synced:false}); if(i.dataset.k === 'rego' && i.value.trim()) S.rego = i.value.trim(); saveAll(); trySync(); }); };
+
+/* ---- Sync and setup ---- */
+function viewMore(){
+  const un = entries.filter(e => !e.synced).length;
+  return `<div class="sheet"><div class="frame set"><h1>SYNC &amp; SETUP</h1>
+  <p>${entries.length} visits on this phone, <b>${un}</b> waiting to sync.</p>
+  <div class="btns"><button class="btn dark" id="syncNow">Sync now</button><button class="btn" id="csv">Copy all as spreadsheet rows</button></div>
+  <p class="muted" id="lastSync">${S.lastSync ? 'Last synced ' + new Date(S.lastSync).toLocaleString('en-AU') : 'Never synced'}</p>
+  <label for="sTech">Your name (as on the time sheet)</label><input id="sTech" value="${esc(S.tech)}">
+  <label for="sIni">Initials for job numbers</label><input id="sIni" value="${esc(S.initials)}" maxlength="4" placeholder="e.g. JA">
+  <label for="sRego">Usual vehicle rego</label><input id="sRego" value="${esc(S.rego)}">
+  <label for="sStd">Normal hours per day (O/T starts after this)</label><input id="sStd" inputmode="decimal" value="${esc(S.stdHours)}">
+  <label for="sCrew">Crew names (for "Also on site")</label><input id="sCrew" value="${esc(S.crew)}">
+  <label for="sUrl">Sheet link (from the Google Sheet setup)</label><input id="sUrl" value="${esc(S.syncUrl)}" placeholder="https://script.google.com/macros/s/…/exec">
+  <div class="btns"><button class="btn dark" id="sSave">Save settings</button></div>
+  <details><summary>Site list (${sites.length} sites)</summary>
+   <p class="muted">The site list comes from the Google Sheet each time you sync. You can also paste rows here: Site ID, Site name, Business name, what3words.</p>
+   <textarea id="sitePaste" rows="5"></textarea><div class="btns"><button class="btn" id="siteLoad">Load pasted sites</button></div></details>
+  <details><summary>Testing tools</summary>
+   <div class="btns"><button class="btn" id="sample">Load a sample week</button><button class="btn" id="wipe">Clear everything on this phone</button></div>
+   <p class="muted">Sample data is made up from the paper cards, so you can see a filled job card and time sheet.</p></details>
+  </div></div>`;
+}
+bind.more = function(){
+  $('#sSave').onclick = () => { S.tech = $('#sTech').value.trim(); S.initials = $('#sIni').value.trim().toUpperCase(); S.rego = $('#sRego').value.trim(); S.stdHours = parseFloat($('#sStd').value) || 8; S.crew = $('#sCrew').value; S.syncUrl = $('#sUrl').value.trim(); saveAll(); toast('Settings saved'); trySync(); render(); };
+  $('#syncNow').onclick = () => trySync(true);
+  $('#csv').onclick = () => { const cols = ['date','tech','jobNo','customer','siteId','orderNo','callOut','jobType','equipment','fault','work','start','finish','breakMin','hours','travelMin','parts','notes','status','onCall'];
+    copyText([cols.join('\t'), ...entries.map(e => cols.map(c => String(e[c] ?? '').replace(/[\t\n]+/g,' ')).join('\t'))].join('\n')); };
+  $('#siteLoad').onclick = () => { const rows = $('#sitePaste').value.split('\n').map(r => r.split(/\t|,/).map(c => c.trim())).filter(r => r[1] && r[0] !== 'Site ID');
+    if(!rows.length){ toast('Nothing to load'); return; } sites = rows.map(r => ({id:r[0], name:r[1], billing:r[2]||'', w3w:r[3]||'', active:'Yes'})); store.set('sites', sites); toast(sites.length + ' sites loaded'); render(); };
+  $('#sample').onclick = loadSample;
+  $('#wipe').onclick = ev => { if(!ev.target.dataset.sure){ ev.target.dataset.sure = 1; ev.target.textContent = 'Tap again: this deletes all visits on this phone'; ev.target.classList.add('warn'); return; }
+    entries = []; travel = {}; saveAll(); toast('Cleared'); render(); };
+};
+function loadSample(){
+  if(!S.tech){ S.tech = 'Jai'; S.initials = 'JA'; }
+  const me = S.tech, wk = addDays(sundayOf(today()), -13), d = n => addDays(wk, n);
+  const mk = o => Object.assign(blankEntry(), {id:uid(), tech:me, others:[], synced:true, updated:new Date().toISOString()}, o);
+  const sample = [
+    mk({date:d(0), jobNo:'SAMPLE-1', customer:'Greg Major', start:'08:00', finish:'11:30', hours:3.5, jobType:'Preventive', equipment:'Feed system', work:'Inspected feed system. Find out from Greg when we can do the repair.', travelMin:30}),
+    mk({date:d(0), jobNo:'SAMPLE-2', customer:'Lewis', start:'12:00', finish:'16:30', breakMin:0, hours:4.5, jobType:'Reactive', equipment:'Chlorine dosing pump', fault:'Pump not priming', work:'Replaced foot valve and primed pump. Checked dose rate.', parts:'1 × foot valve 6 mm\n2 m × 6 mm PE tube', travelMin:45, status:'done'}),
+    mk({date:d(1), jobNo:'SAMPLE-3', customer:'Matt Daniel', start:'07:00', finish:'17:30', breakMin:30, hours:10, jobType:'Install', equipment:'Grain auger', work:'Install auger out to mixer wagon silo.', others:[{name:'Bailey', hours:10}], travelMin:60}),
+    mk({date:d(3), jobNo:'SAMPLE-3', customer:'Matt Daniel', start:'07:30', finish:'11:30', hours:4, jobType:'Install', equipment:'Grain auger', work:'Patch holes on silo.', status:'stage', travelMin:60}),
+    mk({date:d(4), jobNo:'SAMPLE-4', customer:'Yilmah Dairy – Lindsay\'s herringbone', start:'18:30', finish:'20:00', hours:1.5, jobType:'Reactive', callOut:true, onCall:true, ocStartKm:'84210', ocEndKm:'84262', equipment:'Vacuum pump', fault:'Belt off', work:'Refitted and tensioned vacuum pump belt.', parts:'1 × B-section belt', notes:'Same belt as last month. Check pulley alignment next service.', travelMin:30})
+  ];
+  for(const e of sample){ const s = siteBy(e.customer); if(s){ e.siteId = s.id; e.farmNo = s.id; e.address = s.w3w; } }
+  entries = entries.filter(e => !String(e.jobNo).startsWith('SAMPLE')).concat(sample);
+  weekEnd = sundayOf(d(0)); saveAll(); toast('Sample week loaded (marked SAMPLE)'); show('jobs');
+}
+
+/* ---------- sync with the Google Sheet ---------- */
+let syncing = false;
+async function trySync(manual){
+  setNet();
+  if(!S.syncUrl){ if(manual) toast('Add the Sheet link first'); return; }
+  if(!navigator.onLine){ if(manual) toast('No reception. It will sync when you are back online.'); return; }
+  if(syncing) return; syncing = true;
+  try{
+    const post = async body => { const r = await fetch(S.syncUrl, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify(body)}); const j = await r.json(); if(!j.ok) throw new Error(j.error || 'Sheet said no'); return j; };
+    const un = entries.filter(e => !e.synced && !String(e.jobNo).startsWith('SAMPLE'));
+    const tv = Object.values(travel).filter(t => !t.synced);
+    const del = store.get('deleted', []);
+    if(un.length || tv.length || del.length){
+      const j = await post({action:'push', entries:un.map(e => { const c = Object.assign({}, e); delete c.synced; return c; }), travel:tv, deleted:del});
+      const ok = new Set(j.saved || []); entries.forEach(e => { if(ok.has(e.id)) e.synced = true; }); tv.forEach(t => t.synced = true); store.set('deleted', []);
+    }
+    for(const p of (await photoAll()).filter(p => !p.synced)){
+      const e = entries.find(x => x.id === p.entryId); if(!e || !e.synced) continue;
+      await post({action:'photo', id:p.id, entryId:p.entryId, jobNo:e.jobNo, date:e.date, customer:e.customer, data:p.data});
+      p.synced = true; await photoPut(p);
+    }
+    try{ const r = await fetch(S.syncUrl + '?action=sites'); const j = await r.json(); if(j.ok && j.sites && j.sites.length){ sites = j.sites; store.set('sites', sites); } }catch(e){}
+    S.lastSync = new Date().toISOString(); saveAll(); if(manual) toast('Synced');
+  }catch(err){ if(manual) toast('Sync failed: ' + err.message + '. Your data is safe on the phone.'); }
+  finally{ syncing = false; setNet(); if(view === 'more') render(); }
+}
+
+/* ---------- start ---------- */
+document.querySelector('nav').onclick = ev => { const b = ev.target.closest('[data-v]'); if(b){ if(b.dataset.v !== 'jobs') openJob = null; show(b.dataset.v); } };
+addEventListener('online', () => trySync()); addEventListener('offline', setNet);
+render(); trySync();
+try{ if('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {}); }catch(e){}
+}
+</script>
+</body>
+</html>
