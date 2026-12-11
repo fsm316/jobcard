@@ -44,6 +44,8 @@ table.grid{width:100%;border-collapse:collapse;font-size:13px;table-layout:fixed
 .grid td{color:var(--ink);font-size:14px}
 .grid td.num{text-align:right;white-space:nowrap}
 .oc th,.oc td{font-size:12px;padding:3px;overflow-wrap:anywhere}
+.tin{padding:2px!important}.tin input{padding:0;font-size:14px;min-width:0}.tin input::-webkit-calendar-picker-indicator{display:none}
+.mat input{font-size:15px}
 .grid .mid{border-left-width:3px}
 .lab input{width:100%;border:0;font:15px Arial;color:var(--ink);background:transparent;min-height:34px;padding:0 2px}
 .hours{font-size:28px;color:var(--ink);font-weight:700}
@@ -79,13 +81,14 @@ details{margin-top:14px}summary{min-height:44px;display:flex;align-items:center;
 .set label{display:block;font-size:14px;margin:10px 0 4px}
 .set input,.set textarea{width:100%;font:16px Arial;border:1.5px solid #888;border-radius:4px;padding:8px;min-height:44px}
 .hidden{display:none!important}
+.printonly{display:none}
 .ta{position:relative}
 .sug{list-style:none;margin:0;padding:0;position:absolute;left:0;right:0;top:100%;z-index:4;background:#fff;border:1.5px solid var(--print);max-height:264px;overflow-y:auto;box-shadow:0 4px 10px rgba(0,0,0,.2)}
 .sug li{border-bottom:1px solid #ddd}.sug li.muted{padding:12px}
 .sug button{all:unset;display:block;width:100%;box-sizing:border-box;padding:12px;min-height:44px;color:var(--ink);font-size:16px;cursor:pointer}
 .sug button:focus-visible,.sug button:hover{background:var(--hi)}.sug small{color:#555}
 @media (max-width:420px){.row{grid-template-columns:minmax(0,1fr)}.sheet{margin:8px 6px;padding:8px}.frame{padding:10px 8px}}
-@media print{body{background:#fff;padding:0}nav,#status,.btns,.week,.noprint{display:none!important}.sheet{box-shadow:none;border:0;margin:0;max-width:none}}
+@media print{body{background:#fff;padding:0}.matpage{break-before:page;page-break-before:always}.printonly{display:block!important}nav,#status,.btns,.week,.noprint{display:none!important}.sheet{box-shadow:none;border:0;margin:0;max-width:none}}
 </style>
 </head>
 <body>
@@ -109,11 +112,12 @@ const store = {
   get(k, d){ try{ const v = localStorage.getItem('jr.'+k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
   set(k, v){ try{ localStorage.setItem('jr.'+k, JSON.stringify(v)); return true; }catch(e){ toast('Phone storage full or blocked'); return false; } }
 };
-const APP_VERSION = '1.5';
+const APP_VERSION = '1.13';
 let S = Object.assign({tech:'', initials:'', rego:'', syncUrl:'', stdHours:8, crew:'Dean, Tim, Ryan, Bailey, Jai', nextJob:1}, store.get('settings', {}));
 S.syncUrl = cleanUrl(S.syncUrl);
 let entries = store.get('entries', []);
 let travel = store.get('travel', {});
+let clock = store.get('clock', {});
 let sites = store.get('sites', null) || SITES_BUILTIN;
 let view = 'card', editing = null, openJob = null, weekEnd = sundayOf(today());
 
@@ -145,6 +149,9 @@ function uid(){ return Date.now().toString(36) + Math.random().toString(36).slic
 function toast(m){ const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2600); }
 function saveAll(){ store.set('entries', entries); store.set('settings', S); store.set('travel', travel); }
 function cleanUrl(u){ u = String(u||'').replace(/\s+/g,''); const m = u.match(/^(https:\/\/script\.google\.com\/[^?#]*?\/exec)/); return m ? m[1] : u; }
+function mats(e){ if(e.materials && e.materials.length) return e.materials.filter(m => m.code || m.qty || m.item); return String(e.parts||'').split('\n').map(p => p.trim()).filter(Boolean).map(p => ({code:'', qty:'', item:p})); }
+function matsText(list){ return list.map(m => [m.code, m.qty, m.item].filter(Boolean).join('  ')).join('\n'); }
+function knownCodes(){ const m = new Map(); for(const e of entries) for(const x of (e.materials||[])) if(x.code && x.item) m.set(x.code.toUpperCase(), x.item); return m; }
 function crew(){ return S.crew.split(',').map(s => s.trim()).filter(Boolean); }
 function siteBy(name){ const n = (name||'').trim().toLowerCase(); return sites.find(s => s.name.toLowerCase() === n || (s.billing && s.billing.toLowerCase() === n)); }
 function farmList(){ return sites.filter(s => s.active !== 'No' && s.w3w).sort((a,b) => a.name.localeCompare(b.name)); }
@@ -177,7 +184,6 @@ function viewCard(){
   </div>
   <div class="ta"><label class="f"><span>Farm:</span><input id="cust" value="${esc(e.customer)}" placeholder="Type the first few letters" autocomplete="off" autocapitalize="words" role="combobox" aria-expanded="false" aria-controls="sug"></label>
   <ul class="sug hidden" id="sug" role="listbox"></ul></div>
-  <div class="chips" id="recent"></div>
   <div class="muted" id="farm"></div>
   <label class="f"><span>Job No:</span><select id="job"></select></label>
   <div class="f"><span>what3words:</span><div class="auto" id="addr"></div></div>
@@ -203,8 +209,11 @@ function viewCard(){
   <div class="lbl">Travel time to this site</div>
   <div class="chips" id="trav">${[0,15,30,45,60,90,120].map(m => `<button type="button" class="chip" aria-pressed="${+e.travelMin===m}" data-m="${m}">${m ? (m<60 ? m+' min' : hrs(m/60)+' h') : 'None'}</button>`).join('')}</div>
 
-  <div class="lbl">Parts used <span class="muted">(one per line, e.g. 2 × pulsator rubber)</span></div>
-  <textarea class="lined short" id="parts" rows="3">${esc(e.parts)}</textarea>
+  <h2>MATERIALS COST</h2>
+  <table class="grid lab mat"><colgroup><col style="width:27%"><col style="width:16%"><col></colgroup><thead><tr><th>CODE</th><th>QTY</th><th>ITEM</th></tr></thead><tbody id="matRows"></tbody></table>
+  <datalist id="codeList">${[...knownCodes().keys()].map(c => `<option value="${esc(c)}">`).join('')}</datalist>
+  <datalist id="itemList">${[...new Set(entries.flatMap(x => (x.materials||[]).map(m => m.item)).filter(Boolean))].map(c => `<option value="${esc(c)}">`).join('')}</datalist>
+  <div class="btns" style="margin-top:6px"><button type="button" class="btn" id="addMat">+ Add line</button></div>
   <div class="lbl">Photos</div>
   <div class="thumbs" id="thumbs"></div>
   <label class="btn" style="display:inline-flex;align-items:center;margin-top:6px">Add photo<input type="file" id="photo" accept="image/*" capture="environment" multiple hidden></label>
@@ -224,18 +233,21 @@ function viewCard(){
 }
 bind.card = function(){
   const e = editing;
-  const fillSite = () => { const s = siteBy(e.customer); e.siteId = s ? s.id : ''; e.farmNo = s ? s.id : ''; e.address = s ? s.w3w : '';
-    $('#farm').innerHTML = s ? (s.billing ? 'Bill to: ' + esc(s.billing) : '') : (e.customer ? '<span class="warn">Not in site list. It will be added for checking.</span>' : '');
-    $('#addr').innerHTML = s && s.w3w ? `<a href="https://what3words.com/${esc(s.w3w.replace(/^\/+/,''))}" target="_blank" rel="noopener">${esc(s.w3w)}</a>` : '';
+  let wasNew = null;
+  const fillSite = () => { const s = siteBy(e.customer), isNew = !s && !!e.customer.trim(); e.siteId = s ? s.id : ''; e.farmNo = s ? s.id : '';
+    if(s) e.address = s.w3w || ''; else if(!isNew) e.address = '';
+    $('#farm').innerHTML = s ? (s.billing ? 'Bill to: ' + esc(s.billing) : '') : (isNew ? '<span class="warn">New farm. Add its what3words below and it goes on the site list.</span>' : '');
+    if(isNew !== wasNew || s){ $('#addr').innerHTML = isNew ? `<input id="w3w" value="${esc(e.address)}" placeholder="///word.word.word" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="email" style="border:0;font:16px Arial;color:var(--ink);width:100%;min-height:36px;background:transparent">`
+      : (s && s.w3w ? `<a href="https://what3words.com/${esc(s.w3w.replace(/^\/+/,''))}" target="_blank" rel="noopener">${esc(s.w3w)}</a>` : '');
+      if(isNew) $('#w3w').addEventListener('input', ev => { e.address = ev.target.value.trim(); }); }
+    wasNew = isNew;
     fillJobs(); };
   const fillJobs = () => { const m = jobs(); const open = [...m.entries()].filter(([no, l]) => l[0].customer.toLowerCase() === e.customer.trim().toLowerCase() && e.customer && (jobStatus(l) !== 'done' || no === e.jobNo));
     let opts = open.map(([no, l]) => `<option value="${esc(no)}">${esc(no)} (from ${dm(l[0].date)})</option>`).join('');
     if(!e.jobNo || !open.some(([no]) => no === e.jobNo)) e.jobNo = open.length ? open[open.length-1][0] : '';
     $('#job').innerHTML = opts + `<option value="">New job</option>`; $('#job').value = e.jobNo; };
-  const recent = [...new Set([...entries].reverse().map(x => x.customer))].filter(n => farmList().some(s => s.name === n)).slice(0,4);
-  $('#recent').innerHTML = (recent.length ? '<span class="muted" style="align-self:center">Recent:</span>' : '') + recent.map(n => `<button type="button" class="chip" data-r="${esc(n)}">${esc(n)}</button>`).join('');
   const sug = $('#sug');
-  const hideSug = () => { sug.classList.add('hidden'); $('#cust').setAttribute('aria-expanded','false'); };
+  const hideSug = () => { sug.classList.add('hidden'); const c = $('#cust'); if(c) c.setAttribute('aria-expanded','false'); };
   const showSug = () => { const q = e.customer.trim().toLowerCase(); const all = farmList();
     const m = q ? all.filter(s => (s.name + ' ' + (s.billing||'')).toLowerCase().split(/[\s&–(),'-]+/).some(w => w.startsWith(q)) || s.name.toLowerCase().startsWith(q)) : all;
     if(q && m.length === 1 && m[0].name.toLowerCase() === q){ hideSug(); return; }
@@ -245,12 +257,11 @@ bind.card = function(){
   sug.onclick = ev => { const b = ev.target.closest('[data-f]'); if(!b) return; e.customer = b.dataset.f; $('#cust').value = e.customer; hideSug(); fillSite(); };
   $('#cust').addEventListener('focus', showSug);
   $('#cust').addEventListener('blur', () => setTimeout(hideSug, 150));
-  $('#recent').onclick = ev => { const b = ev.target.closest('[data-r]'); if(!b) return; e.customer = b.dataset.r; $('#cust').value = e.customer; hideSug(); fillSite(); };
   const reHours = () => { e.hours = calcHours(e.start, e.finish, +e.breakMin); $('#hrs').textContent = hrs(e.hours); e.others.forEach(o => { if(!o.edited) o.hours = e.hours; }); drawOthers(); };
   const drawOthers = () => { $('#otherHrs').innerHTML = e.others.map((o,i) => `<label class="f"><span>${esc(o.name)} hours:</span><input inputmode="decimal" data-i="${i}" value="${o.hours}"></label>`).join(''); };
   const pressOne = (box, attr, cb) => { box.onclick = ev => { const b = ev.target.closest('[data-'+attr+']'); if(!b) return; box.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === b)); cb(b.dataset[attr]); }; };
   const on = (id, k, f) => { $(id).addEventListener('input', ev => { e[k] = f ? f(ev.target) : ev.target.value; }); };
-  on('#date','date'); on('#tech','tech'); on('#order','orderNo'); on('#equip','equipment'); on('#fault','fault'); on('#work','work'); on('#parts','parts'); on('#notes','notes'); on('#ocs','ocStartKm'); on('#oce','ocEndKm');
+  on('#date','date'); on('#tech','tech'); on('#order','orderNo'); on('#equip','equipment'); on('#fault','fault'); on('#work','work'); on('#notes','notes'); on('#ocs','ocStartKm'); on('#oce','ocEndKm');
   $('#cust').addEventListener('input', ev => { e.customer = ev.target.value; fillSite(); showSug(); });
   $('#job').onchange = ev => { e.jobNo = ev.target.value; };
   $('#callout').onchange = ev => { e.callOut = ev.target.checked; };
@@ -270,6 +281,9 @@ bind.card = function(){
     if(!e.work.trim()){ toast('Add a line on the work done'); $('#work').focus(); return; }
     if(!e.tech.trim()){ toast('Technician name is needed'); $('#tech').focus(); return; }
     e.customer = e.customer.trim(); e.hours = calcHours(e.start, e.finish, +e.breakMin);
+    e.materials = (e.materials||[]).map(m => ({code:String(m.code||'').trim().toUpperCase(), qty:String(m.qty||'').trim(), item:String(m.item||'').trim()})).filter(m => m.code || m.qty || m.item); e.parts = matsText(e.materials);
+    if(!e.siteId && e.address){ const w = e.address.replace(/^\/+/,'').toLowerCase().replace(/\s+/g,''); if(!/^[a-z]+\.[a-z]+\.[a-z]+$/.test(w)){ toast('what3words should be three words with dots, like ///word.word.word'); $('#w3w') && $('#w3w').focus(); return; } e.address = '///' + w;
+      if(!siteBy(e.customer)){ sites = sites.concat([{id:'NEW', name:e.customer, billing:'', w3w:e.address, active:'Check'}]); store.set('sites', sites); } }
     if(!e.jobNo){ e.jobNo = newJobNo(); S.nextJob = (parseInt(e.jobNo.split('-')[1]) || 0) + 1; }
     if(!S.tech) S.tech = e.tech.trim();
     e.updated = new Date().toISOString(); e.synced = false;
@@ -279,6 +293,17 @@ bind.card = function(){
   };
   if($('#cancel')) $('#cancel').onclick = () => { editing = null; show('jobs'); };
   if($('#del')) $('#del').onclick = ev => { if(ev.target.dataset.sure){ entries = entries.filter(x => x.id !== e.id); store.set('deleted', [...store.get('deleted', []), e.id]); saveAll(); editing = null; toast('Visit deleted'); trySync(); show('jobs'); } else { ev.target.dataset.sure = 1; ev.target.textContent = 'Tap again to delete'; ev.target.classList.add('warn'); } };
+  if(!e.materials || !e.materials.length) e.materials = mats(e).map(m => Object.assign({}, m));
+  const matRow = (m,i) => `<tr><td><input data-i="${i}" data-k="code" value="${esc(m.code)}" list="codeList" autocapitalize="characters" autocomplete="off"></td><td><input data-i="${i}" data-k="qty" value="${esc(m.qty)}" inputmode="decimal" autocomplete="off" placeholder=""></td><td><input data-i="${i}" data-k="item" value="${esc(m.item)}" list="itemList" autocomplete="off"></td></tr>`;
+  const drawMats = () => { while(e.materials.length < 5) e.materials.push({code:'', qty:'', item:''}); $('#matRows').innerHTML = e.materials.map(matRow).join(''); };
+  const addRow = () => { e.materials.push({code:'', qty:'', item:''}); $('#matRows').insertAdjacentHTML('beforeend', matRow(e.materials[e.materials.length-1], e.materials.length-1)); };
+  $('#matRows').addEventListener('input', ev => { const t = ev.target, i = +t.dataset.i, k = t.dataset.k; if(!k) return; e.materials[i][k] = t.value;
+    if(k === 'code'){ const it = knownCodes().get(t.value.trim().toUpperCase()); const cell = t.closest('tr').querySelector('[data-k=item]'); if(it && !cell.value){ cell.value = it; e.materials[i].item = it; } }
+    if(i >= e.materials.length - 2 && t.value) addRow(); });
+  $('#addMat').onclick = () => { addRow(); $('#matRows tr:last-child input').focus(); };
+  drawMats();
+  const grow = t => { t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px'; };
+  document.querySelectorAll('#app textarea.lined').forEach(t => { grow(t); t.addEventListener('input', () => grow(t)); });
   fillSite(); drawOthers(); drawThumbs();
 };
 
@@ -296,7 +321,7 @@ function jobCard(no, l){
   const cell = x => x ? `<td>${dm(x.d)}</td><td class="num">${hrs(x.h)}</td><td>${esc(x.n)}</td>` : '<td></td><td></td><td></td>';
   let grid = ''; for(let i = 0; i < rows; i++){ const a = lab[i], b = lab[i+rows]; grid += `<tr>${cell(a)}${cell(b).replace('<td>','<td class="mid">')}</tr>`; }
   const desc = l.map(e => `${dm(e.date)}  ${e.work.trim()}${e.fault ? ' (fault: '+e.fault+')' : ''}`).join('\n');
-  const parts = l.flatMap(e => e.parts.split('\n').map(p => p.trim()).filter(Boolean));
+  const parts = l.flatMap(mats);
   const total = lab.reduce((a,x) => a + x.h, 0);
   const orders = [...new Set(l.map(e => e.orderNo).filter(Boolean))].join(', ');
   return `<div class="sheet" id="paper"><div class="frame">
@@ -311,11 +336,12 @@ function jobCard(no, l){
   <h2>LABOUR</h2>
   <table class="grid"><thead><tr><th>DATE</th><th>HOURS</th><th>NAME</th><th class="mid">DATE</th><th>HOURS</th><th>NAME</th></tr></thead><tbody>${grid}</tbody></table>
   <div class="hl">Total labour: ${hrs(total)} h${parts.length ? '' : ''}</div>
-  ${parts.length ? `<h2>PARTS USED</h2><div class="desc" style="min-height:0">${esc(parts.join('\n'))}</div>` : ''}
+  <div class="matpage"><p class="printonly muted">${esc(no)} · ${esc(f.customer)} · ${dmy(f.date)}</p><h2>MATERIALS COST</h2>
+  <table class="grid mat"><colgroup><col style="width:27%"><col style="width:16%"><col></colgroup><thead><tr><th>CODE</th><th>QTY</th><th>ITEM</th></tr></thead><tbody>${parts.concat(Array(Math.max(0, 6 - parts.length)).fill(null)).map(m => m ? `<tr><td>${esc(m.code)}</td><td class="num">${esc(m.qty)}</td><td>${esc(m.item)}</td></tr>` : '<tr><td></td><td></td><td></td></tr>').join('')}</tbody></table></div>
   <p class="muted">Status: ${STATUS[st]}</p>
   <div class="btns"><button class="btn" id="back">Back</button><button class="btn" id="copy">Copy for owner</button><button class="btn" id="print">Print</button><button class="btn dark" id="addv">Add a visit</button></div>
-  <div class="lbl noprint">Visits (tap to fix one)</div>
-  <ul class="list noprint" id="vl">${l.map(e => `<li><button data-e="${e.id}"><b>${dm(e.date)} ${esc(e.start)}–${esc(e.finish)}</b><small>${hrs(e.hours)} h</small><small>${esc(e.work.slice(0,60))}</small><small>${e.synced ? 'synced' : 'on phone'}</small></button></li>`).join('')}</ul>
+  <div class="lbl noprint"><b>Edit this card:</b> tap a visit below to change it</div>
+  <ul class="list noprint" id="vl">${l.map(e => `<li><button data-e="${e.id}"><b>${dm(e.date)} ${esc(e.start)}–${esc(e.finish)}</b><small>${hrs(e.hours)} h</small><small>${esc(e.work.slice(0,60))}</small><small class="tag open">Edit</small></button></li>`).join('')}</ul>
   </div></div>`;
 }
 bind.jobs = function(){
@@ -327,7 +353,7 @@ bind.jobs = function(){
   $('#addv').onclick = () => { editing = blankEntry(); Object.assign(editing, {customer:l[0].customer, jobNo:openJob, orderNo:l[0].orderNo, jobType:l[l.length-1].jobType, equipment:l[l.length-1].equipment}); openJob = null; show('card'); };
   $('#vl').onclick = ev => { const b = ev.target.closest('[data-e]'); if(!b) return; editing = JSON.parse(JSON.stringify(entries.find(x => x.id === b.dataset.e))); openJob = null; show('card'); };
   $('#copy').onclick = () => { const f = l[0]; const lab = labourLines(l);
-    const txt = `JOB COSTING CARD  ${openJob}\nDate: ${dmy(f.date)}\nFarm: ${f.customer}\nwhat3words: ${f.address}\nOrder No: ${[...new Set(l.map(e => e.orderNo).filter(Boolean))].join(', ')}\nTechnician: ${f.tech}${l.some(e => e.callOut) ? '\nCALL OUT' : ''}\n\nWork done:\n${l.map(e => dm(e.date)+'  '+e.work.trim()).join('\n')}\n\nLabour:\n${lab.map(x => dm(x.d)+'  '+hrs(x.h)+' h  '+x.n).join('\n')}\nTotal: ${hrs(lab.reduce((a,x) => a+x.h, 0))} h\n${l.some(e => e.parts.trim()) ? '\nParts:\n'+l.map(e => e.parts.trim()).filter(Boolean).join('\n')+'\n' : ''}\nStatus: ${STATUS[jobStatus(l)]}`;
+    const txt = `JOB COSTING CARD  ${openJob}\nDate: ${dmy(f.date)}\nFarm: ${f.customer}\nwhat3words: ${f.address}\nOrder No: ${[...new Set(l.map(e => e.orderNo).filter(Boolean))].join(', ')}\nTechnician: ${f.tech}${l.some(e => e.callOut) ? '\nCALL OUT' : ''}\n\nWork done:\n${l.map(e => dm(e.date)+'  '+e.work.trim()).join('\n')}\n\nLabour:\n${lab.map(x => dm(x.d)+'  '+hrs(x.h)+' h  '+x.n).join('\n')}\nTotal: ${hrs(lab.reduce((a,x) => a+x.h, 0))} h\n${l.some(e => mats(e).length) ? '\nMaterials (code  qty  item):\n'+matsText(l.flatMap(mats))+'\n' : ''}\nStatus: ${STATUS[jobStatus(l)]}`;
     copyText(txt); };
 };
 function copyText(t){ (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Copied. Paste it into a text or email.'), () => { const a = document.createElement('textarea'); a.value = t; document.body.append(a); a.select(); try{ document.execCommand('copy'); toast('Copied'); }catch(e){ toast('Copy failed'); } a.remove(); }); }
@@ -335,28 +361,39 @@ function copyText(t){ (navigator.clipboard ? navigator.clipboard.writeText(t) : 
 /* ---- Weekly time sheet ---- */
 function weekPicker(){ return `<div class="week noprint"><button class="btn" id="wPrev" aria-label="Previous week">‹</button><label>Week ending <input type="date" id="wEnd" value="${weekEnd}"></label><button class="btn" id="wNext" aria-label="Next week">›</button></div>`; }
 function bindWeek(){ $('#wPrev').onclick = () => { weekEnd = addDays(weekEnd,-7); render(); }; $('#wNext').onclick = () => { weekEnd = addDays(weekEnd,7); render(); }; $('#wEnd').onchange = ev => { if(ev.target.value){ weekEnd = sundayOf(ev.target.value); render(); } }; }
-function weekData(){
-  const days = []; for(let i = 6; i >= 0; i--) days.push(addDays(weekEnd, -i));
-  return days.map(d => { const l = entries.filter(e => e.date === d && e.tech === S.tech).sort((a,b) => a.start.localeCompare(b.start)); const h = l.reduce((a,e) => a + e.hours, 0); return {d, l, h, ot: Math.max(0, h - (+S.stdHours||8))}; });
+function dayInfo(d){
+  const l = entries.filter(e => e.date === d && e.tech === S.tech).sort((a,b) => a.start.localeCompare(b.start));
+  const c = clock[tkey(d)] || {};
+  const on = c.on || (l[0] ? l[0].start : ''), off = c.off || (l.length ? l.map(e => e.finish).sort().pop() : '');
+  const span = on && off ? calcHours(on, off, 0) : 0;
+  const brk = c.brk != null && c.brk !== '' ? +c.brk : (span >= 6 ? 30 : 0);
+  const h = on && off ? calcHours(on, off, brk) : 0;
+  return {d, l, on, off, brk, h, farms:[...new Set(l.map(e => e.customer))].join(', '), ot: Math.max(0, h - (+S.stdHours||8)), set: !!(c.on || c.off)};
 }
+function weekData(){ const days = []; for(let i = 6; i >= 0; i--) days.push(addDays(weekEnd, -i)); return days.map(dayInfo); }
 function viewTime(){
   const wd = weekData(), tot = wd.reduce((a,x) => a + x.h, 0), ot = wd.reduce((a,x) => a + x.ot, 0);
-  const body = wd.filter((x,i) => i < 5 || x.l.length).map(x => { const n = Math.max(3, x.l.length); let r = '';
-    for(let i = 0; i < n; i++){ const e = x.l[i]; r += `<tr>${i === 0 ? `<td class="day" rowspan="${n}">${DAYS[parseD(x.d).getDay()].toUpperCase()}<small>${dm(x.d)}</small></td>` : ''}<td>${e ? esc(e.customer) : ''}</td><td class="num">${e ? esc(e.start) : ''}</td><td class="num">${e ? esc(e.finish) : ''}</td><td class="num">${e ? hrs(e.hours) : ''}</td></tr>`; }
-    return r; }).join('');
+  const body = wd.filter((x,i) => i < 5 || x.on).map(x => `<tr><td class="day">${DAYS[parseD(x.d).getDay()].toUpperCase()}<small>${dm(x.d)}</small></td>
+    <td>${esc(x.farms)}${x.on || x.off ? `<div class="muted" style="font-size:12px;margin-top:2px">Unpaid break <select data-d="${x.d}" data-k="brk" style="font:13px Arial;border:0;color:var(--ink);background:transparent">${[0,15,30,45,60].map(m => `<option value="${m}" ${x.brk===m?'selected':''}>${m} min</option>`).join('')}</select></div>` : ''}</td>
+    <td class="tin"><input type="time" data-d="${x.d}" data-k="on" value="${esc(x.on)}" aria-label="Clock on"></td><td class="tin"><input type="time" data-d="${x.d}" data-k="off" value="${esc(x.off)}" aria-label="Clock off"></td><td class="num">${x.h ? hrs(x.h) : ''}</td></tr>`).join('');
   return `<div class="sheet" id="paper"><div class="frame">${weekPicker()}
   <div class="f"><span>NAME:</span><div class="auto">${esc(S.tech) || '<span class="warn">Set your name in Sync &amp; setup</span>'}</div></div>
   <div class="f"><span>Week Ending:</span><div class="auto">${dmy(weekEnd)}</div></div>
-  <table class="grid" style="margin-top:8px"><colgroup><col style="width:15%"><col><col style="width:15%"><col style="width:15%"><col style="width:14%"></colgroup>
-  <thead><tr><th>DAY</th><th>Customer Name</th><th>Start</th><th>Finish</th><th>HOURS</th></tr></thead><tbody>${body}
+  <table class="grid lab" style="margin-top:8px"><colgroup><col style="width:13%"><col><col style="width:22%"><col style="width:22%"><col style="width:12%"></colgroup>
+  <thead><tr><th>DAY</th><th>Customer Name</th><th>Start</th><th>Finish</th><th>HRS</th></tr></thead><tbody>${body}
   <tr><td colspan="4" style="text-align:right;color:var(--print);font-weight:700">Total Hours</td><td class="num"><b>${hrs(tot)}</b></td></tr></tbody></table>
   <div class="hl">${hrs(tot - ot)} hrs ${ot ? `+ ${hrs(ot)} hrs O/T` : ''}</div>
-  <p class="muted">O/T counts hours over ${+S.stdHours||8} in a day. Change that in Sync &amp; setup.</p>
+  <p class="muted noprint">Start and Finish are when you clock on and off. They fill in from your first and last job of the day; change them if you started at the workshop or got home later. A 30 min break comes off days of 6 hours or more unless you change it. O/T is hours over ${+S.stdHours||8} in a day.</p>
+  <div class="btns"><button class="btn dark" id="clockOn">Clock on now</button><button class="btn dark" id="clockOff">Clock off now</button></div>
   <div class="btns"><button class="btn" id="copy">Copy for payroll</button><button class="btn" id="print">Print</button></div></div></div>`;
 }
+function setClock(d, k, v){ const key = tkey(d); clock[key] = Object.assign({date:d, tech:S.tech}, clock[key], {[k]: v, synced:false}); store.set('clock', clock); trySync(); }
 bind.time = function(){ bindWeek(); $('#print').onclick = () => { try{ window.print(); }catch(e){ toast('Printing is not available here'); } };
+  $('#paper').addEventListener('change', ev => { const i = ev.target; if(!i.dataset.d) return; setClock(i.dataset.d, i.dataset.k, i.value); render(); });
+  $('#clockOn').onclick = () => { weekEnd = sundayOf(today()); setClock(today(), 'on', nowRounded()); toast('Clocked on at ' + nowRounded()); render(); };
+  $('#clockOff').onclick = () => { weekEnd = sundayOf(today()); setClock(today(), 'off', nowRounded()); toast('Clocked off at ' + nowRounded()); render(); };
   $('#copy').onclick = () => { const wd = weekData(), tot = wd.reduce((a,x) => a+x.h, 0), ot = wd.reduce((a,x) => a+x.ot, 0);
-    copyText(`TIME SHEET\nName: ${S.tech}\nWeek ending: ${dmy(weekEnd)}\n\n` + wd.filter(x => x.l.length).map(x => `${DAYS[parseD(x.d).getDay()]} ${dm(x.d)}\n` + x.l.map(e => `  ${e.customer}  ${e.start}–${e.finish}  ${hrs(e.hours)} h`).join('\n')).join('\n') + `\n\nTotal hours: ${hrs(tot)}  (${hrs(tot-ot)} + ${hrs(ot)} O/T)`); }; };
+    copyText(`TIME SHEET\nName: ${S.tech}\nWeek ending: ${dmy(weekEnd)}\n\n` + wd.filter(x => x.on).map(x => `${DAYS[parseD(x.d).getDay()]} ${dm(x.d)}  ${x.on}–${x.off}${x.brk ? ' (less '+x.brk+' min break)' : ''}  ${hrs(x.h)} h  ${x.farms}`).join('\n') + `\n\nTotal hours: ${hrs(tot)}  (${hrs(tot-ot)} + ${hrs(ot)} O/T)`); }; };
 
 /* ---- Daily travel log and days on call ---- */
 function tkey(d){ return d + '|' + S.tech; }
@@ -391,6 +428,7 @@ function viewMore(){
   <label for="sStd">Normal hours per day (O/T starts after this)</label><input id="sStd" inputmode="decimal" value="${esc(S.stdHours)}">
   <label for="sCrew">Crew names (for "Also on site")</label><input id="sCrew" value="${esc(S.crew)}">
   <label for="sUrl">Sheet link (from the Google Sheet setup)</label><input id="sUrl" value="${esc(S.syncUrl)}" placeholder="https://script.google.com/macros/s/…/exec">
+  <label for="sKey">Access key (from the Sheet's Access Key tab)</label><input id="sKey" value="${esc(S.key||'')}" autocomplete="off" autocapitalize="off" spellcheck="false">
   <div class="btns"><button class="btn dark" id="sSave">Save settings</button></div>
   <pre id="testOut" class="muted hidden" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f3f3;padding:8px"></pre>
   <p class="muted">App version ${APP_VERSION} · ${navigator.onLine ? "online" : "offline"}</p>
@@ -403,12 +441,12 @@ function viewMore(){
   </div></div>`;
 }
 bind.more = function(){
-  $('#sSave').onclick = () => { S.tech = $('#sTech').value.trim(); S.initials = $('#sIni').value.trim().toUpperCase(); S.rego = $('#sRego').value.trim(); S.stdHours = parseFloat($('#sStd').value) || 8; S.crew = $('#sCrew').value; S.syncUrl = cleanUrl($('#sUrl').value); saveAll(); toast('Settings saved'); trySync(); render(); };
+  $('#sSave').onclick = () => { S.tech = $('#sTech').value.trim(); S.initials = $('#sIni').value.trim().toUpperCase(); S.rego = $('#sRego').value.trim(); S.stdHours = parseFloat($('#sStd').value) || 8; S.crew = $('#sCrew').value; S.syncUrl = cleanUrl($('#sUrl').value); S.key = $('#sKey').value.replace(/\s+/g,''); saveAll(); toast('Settings saved'); trySync(); render(); };
   $('#syncNow').onclick = () => trySync(true);
   $('#testLink').onclick = async () => { const o = $('#testOut'); o.classList.remove('hidden'); const u = cleanUrl($('#sUrl').value || S.syncUrl);
     o.textContent = 'Testing ' + u + ' …';
     if(!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(u)){ o.textContent = 'This does not look like a web app link. It should start https://script.google.com/macros/s/ and end in /exec.\nYou have: ' + u; return; }
-    try{ const r = await fetch(u + '?action=sites'); const t = await r.text(); o.textContent = 'Reply ' + r.status + ':\n' + t.slice(0, 300); }
+    try{ const r = await fetch(u + '?action=sites&key=' + encodeURIComponent($('#sKey').value.replace(/\s+/g,''))); const t = await r.text(); o.textContent = 'Reply ' + r.status + ':\n' + t.slice(0, 300); }
     catch(err){ o.textContent = 'Could not connect: ' + err.name + ': ' + err.message + '\nLink: ' + u; } };
   $('#csv').onclick = () => { const cols = ['date','tech','jobNo','customer','siteId','orderNo','callOut','jobType','equipment','fault','work','start','finish','breakMin','hours','travelMin','parts','notes','status','onCall'];
     copyText([cols.join('\t'), ...entries.map(e => cols.map(c => String(e[c] ?? '').replace(/[\t\n]+/g,' ')).join('\t'))].join('\n')); };
@@ -424,10 +462,10 @@ function loadSample(){
   const mk = o => Object.assign(blankEntry(), {id:uid(), tech:me, others:[], synced:true, updated:new Date().toISOString()}, o);
   const sample = [
     mk({date:d(0), jobNo:'SAMPLE-1', customer:'Greg Major', start:'08:00', finish:'11:30', hours:3.5, jobType:'Preventive', equipment:'Feed system', work:'Inspected feed system. Find out from Greg when we can do the repair.', travelMin:30}),
-    mk({date:d(0), jobNo:'SAMPLE-2', customer:'Lewis', start:'12:00', finish:'16:30', breakMin:0, hours:4.5, jobType:'Reactive', equipment:'Chlorine dosing pump', fault:'Pump not priming', work:'Replaced foot valve and primed pump. Checked dose rate.', parts:'1 × foot valve 6 mm\n2 m × 6 mm PE tube', travelMin:45, status:'done'}),
+    mk({date:d(0), jobNo:'SAMPLE-2', customer:'Lewis', start:'12:00', finish:'16:30', breakMin:0, hours:4.5, jobType:'Reactive', equipment:'Chlorine dosing pump', fault:'Pump not priming', work:'Replaced foot valve and primed pump. Checked dose rate.', materials:[{code:'GEA971',qty:'1',item:'Foot valve 6 mm'},{code:'',qty:'2 m',item:'6 mm PE tube'}], travelMin:45, status:'done'}),
     mk({date:d(1), jobNo:'SAMPLE-3', customer:'Matt Daniel', start:'07:00', finish:'17:30', breakMin:30, hours:10, jobType:'Install', equipment:'Grain auger', work:'Install auger out to mixer wagon silo.', others:[{name:'Bailey', hours:10}], travelMin:60}),
     mk({date:d(3), jobNo:'SAMPLE-3', customer:'Matt Daniel', start:'07:30', finish:'11:30', hours:4, jobType:'Install', equipment:'Grain auger', work:'Patch holes on silo.', status:'stage', travelMin:60}),
-    mk({date:d(4), jobNo:'SAMPLE-4', customer:'Yilmah Dairy – Lindsay\'s herringbone', start:'18:30', finish:'20:00', hours:1.5, jobType:'Reactive', callOut:true, onCall:true, ocStartKm:'84210', ocEndKm:'84262', equipment:'Vacuum pump', fault:'Belt off', work:'Refitted and tensioned vacuum pump belt.', parts:'1 × B-section belt', notes:'Same belt as last month. Check pulley alignment next service.', travelMin:30})
+    mk({date:d(4), jobNo:'SAMPLE-4', customer:'Yilmah Dairy – Lindsay\'s herringbone', start:'18:30', finish:'20:00', hours:1.5, jobType:'Reactive', callOut:true, onCall:true, ocStartKm:'84210', ocEndKm:'84262', equipment:'Vacuum pump', fault:'Belt off', work:'Refitted and tensioned vacuum pump belt.', materials:[{code:'',qty:'1',item:'B-section belt'}], notes:'Same belt as last month. Check pulley alignment next service.', travelMin:30})
   ];
   for(const e of sample){ const s = siteBy(e.customer); if(s){ e.siteId = s.id; e.farmNo = s.id; e.address = s.w3w; } }
   entries = entries.filter(e => !String(e.jobNo).startsWith('SAMPLE')).concat(sample);
@@ -442,16 +480,19 @@ async function trySync(manual){
   if(!navigator.onLine){ if(manual) toast('No reception. It will sync when you are back online.'); return; }
   if(syncing) return; syncing = true;
   try{
-    try{ const r = await fetch(S.syncUrl + '?action=sites', {redirect:'follow'}); const txt = await r.text(); let j; try{ j = JSON.parse(txt); }catch(x){ throw new Error(/<html/i.test(txt) ? 'Google sent a sign-in page instead of data. In Apps Script set Who has access to "Anyone"' : 'Unexpected reply from the Sheet'); }
-      if(j.ok && j.sites && j.sites.length){ sites = j.sites; store.set('sites', sites); } }
+    try{ const r = await fetch(S.syncUrl + '?action=sites&key=' + encodeURIComponent(S.key||''), {redirect:'follow'}); const txt = await r.text(); let j; try{ j = JSON.parse(txt); }catch(x){ throw new Error(/<html/i.test(txt) ? 'Google sent a sign-in page instead of data. In Apps Script set Who has access to "Anyone"' : 'Unexpected reply from the Sheet'); }
+      if(!j.ok) throw new Error(j.error || 'Sheet said no'); if(j.sites && j.sites.length){ sites = j.sites; store.set('sites', sites); } }
     catch(err){ throw new Error(err.message === 'Failed to fetch' || err.message === 'Load failed' ? 'Could not reach the Sheet link. Check the link, and that Who has access is "Anyone"' : err.message); }
-    const post = async body => { const r = await fetch(S.syncUrl, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify(body)}); const j = await r.json(); if(!j.ok) throw new Error(j.error || 'Sheet said no'); return j; };
+    const post = async body => { const r = await fetch(S.syncUrl, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify(Object.assign({key:S.key||''}, body))}); const j = await r.json(); if(!j.ok) throw new Error(j.error || 'Sheet said no'); return j; };
     const un = entries.filter(e => !e.synced && !String(e.jobNo).startsWith('SAMPLE'));
     const tv = Object.values(travel).filter(t => !t.synced);
     const del = store.get('deleted', []);
-    if(un.length || tv.length || del.length){
-      const j = await post({action:'push', entries:un.map(e => { const c = Object.assign({}, e); delete c.synced; return c; }), travel:tv, deleted:del});
-      const ok = new Set(j.saved || []); entries.forEach(e => { if(ok.has(e.id)) e.synced = true; }); tv.forEach(t => t.synced = true); store.set('deleted', []);
+    const ck = Object.values(clock).filter(c => !c.synced && c.tech === S.tech);
+    const dd = [...new Set(un.filter(e => e.tech === S.tech).map(e => e.date).concat(ck.map(c => c.date)))];
+    const daysOut = dd.map(d => { const x = dayInfo(d); return {date:d, tech:S.tech, farms:x.farms, on:x.on, off:x.off, brk:x.brk, hours:x.h}; });
+    if(un.length || tv.length || del.length || daysOut.length){
+      const j = await post({action:'push', entries:un.map(e => { const c = Object.assign({}, e); delete c.synced; return c; }), travel:tv, deleted:del, days:daysOut});
+      const ok = new Set(j.saved || []); entries.forEach(e => { if(ok.has(e.id)) e.synced = true; }); tv.forEach(t => t.synced = true); ck.forEach(c => c.synced = true); store.set('clock', clock); store.set('deleted', []);
     }
     for(const p of (await photoAll()).filter(p => !p.synced)){
       const e = entries.find(x => x.id === p.entryId); if(!e || !e.synced) continue;
